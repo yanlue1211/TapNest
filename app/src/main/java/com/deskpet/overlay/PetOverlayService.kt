@@ -64,6 +64,7 @@ class PetOverlayService : LifecycleService(), ViewModelStoreOwner, SavedStateReg
     private val aiMutex = Mutex()
     private var aiTapJob: Job? = null
     private var aiAutoJob: Job? = null
+    private var aiSummaryJob: Job? = null
     private var pendingAiTaps = 0
     private var formPanel: FormFloatingPanel? = null
     private var formSwitchJob: Job? = null
@@ -170,6 +171,22 @@ class PetOverlayService : LifecycleService(), ViewModelStoreOwner, SavedStateReg
                     displayTapLine("…", 55000L)
                     val result = withContext(Dispatchers.IO) {
                         TapNestAiEngine(localAiStore).reply(id, message)
+                    }
+                    if (petId == id && aiSummaryJob?.isActive != true) {
+                        aiSummaryJob = sc.launch(Dispatchers.IO) {
+                            try {
+                                TapNestAiEngine(localAiStore).summarizeIfNeeded(id)
+                            } catch (e: CancellationException) { throw e }
+                            catch (_: Exception) {
+                                withContext(Dispatchers.Main) {
+                                    if (petId == id) Toast.makeText(
+                                        this@PetOverlayService,
+                                        "长期记忆整理暂未成功，原聊天仍已保存",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                            }
+                        }
                     }
                     if (petId == id && screenOn) {
                         // One bubble at a time: long replies are displayed in readable chunks.
@@ -578,6 +595,7 @@ class PetOverlayService : LifecycleService(), ViewModelStoreOwner, SavedStateReg
         reminderJob?.cancel()
         aiTapJob?.cancel()
         aiAutoJob?.cancel()
+        aiSummaryJob?.cancel()
         pendingAiTaps = 0
         aiInputPanel?.dismiss()
         aiInputPanel = null
@@ -657,6 +675,7 @@ class PetOverlayService : LifecycleService(), ViewModelStoreOwner, SavedStateReg
         reminderJob?.cancel()
         aiTapJob?.cancel()
         aiAutoJob?.cancel()
+        aiSummaryJob?.cancel()
         pendingAiTaps = 0
         aiInputPanel?.dismiss()
         aiInputPanel = null
