@@ -253,5 +253,8 @@ class CompanionStore(private val context: Context) {
         return File(folder(id), fileName).takeIf { it.isFile }
     }
 
-    @Synchronized fun delete(id: String) { folder(id).deleteRecursively() }
+    @Synchronized fun delete(id: String) {
+        folder(id).deleteRecursively()
+        TapNestAiStore(context).delete(id)
+    }
 }
