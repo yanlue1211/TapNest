@@ -48,17 +48,14 @@ internal class TapNestAiEngine(private val store: TapNestAiStore) {
             .map { it.role to it.content }
         val answer = TapNestAiHttp.chat(settings.chat, instruction, raw)
         store.appendTurn(petId, "assistant", answer)
-        // Summary runs after the reply is durably saved, and may fail without losing it.
-        try {
-            maybeSummarize(petId, settings)
-        } catch (e: Exception) {
-            warning = listOf(warning, "长期记忆整理未成功，原聊天仍已保存")
-                .filter { it.isNotBlank() }.joinToString("；")
-        }
+        // Return immediately. Summarization is scheduled independently by the overlay
+        // after this reply has been saved, without delaying the visible speech bubble.
         return Answer(answer, warning)
     }
 
-    private suspend fun maybeSummarize(id: String, settings: TapNestAiSettings) {
+    suspend fun summarizeIfNeeded(id: String) {
+        val settings = store.getSettings(id)
+        if (!settings.enabled) return
         val options = settings.memory
         val state = store.getMemory(id)
         val protected = state.turns.takeLast(options.keepRecent).map { it.sequence }.toSet()
