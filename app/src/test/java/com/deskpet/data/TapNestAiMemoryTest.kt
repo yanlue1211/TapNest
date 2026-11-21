@@ -69,6 +69,29 @@ class TapNestAiMemoryTest {
         } finally { store.delete(id) }
     }
 
+    @Test fun manualSummaryOverrideKeepsSelectedLastXAndUpdatesProgress() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val store = TapNestAiStore(context)
+        val id = "manual2_" + UUID.randomUUID().toString().replace("-", "")
+        try {
+            store.saveSettings(id, TapNestAiSettings(memory =
+                AiMemoryOptions(summarizeEvery = 20, keepRecent = 30)))
+            for (i in 1..12) store.appendTurn(id, if (i % 2 == 0) "assistant" else "user", "原话$i")
+            store.completeSummary(id, 7L, "第一批长期记忆", keepRecentOverride = 3)
+            assertEquals(listOf(8L, 9L, 10L, 11L, 12L),
+                store.getMemory(id).turns.map { it.sequence })
+            store.completeSummary(id, 12L, "第二批长期记忆", keepRecentOverride = 3)
+            assertEquals(listOf(10L, 11L, 12L), store.getMemory(id).turns.map { it.sequence })
+            assertEquals(12L, store.getMemory(id).lastSummarizedSequence)
+            assertEquals(30, store.getSettings(id).memory.keepRecent) // Override is for one run only.
+            store.appendTurn(id, "user", "新消息")
+            assertEquals(listOf(13L), store.getMemory(id).turns
+                .filter { it.sequence > store.getMemory(id).lastSummarizedSequence }.map { it.sequence })
+            store.completeSummary(id, 13L, "第三条记忆", keepRecentOverride = 0)
+            assertTrue(store.getMemory(id).turns.isEmpty())
+        } finally { store.delete(id) }
+    }
+
     @Test fun settingsStayPerPetAndSecretsDoNotLeakIntoMemories() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val store = TapNestAiStore(context)

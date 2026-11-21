@@ -15,7 +15,8 @@ internal object TapNestAiHttp {
     private fun endpoint(base: String, suffix: String): URL {
         val clean = base.trim().trimEnd('/')
         require(clean.startsWith("https://", ignoreCase = true)) { "API 地址必须使用 HTTPS" }
-        val full = if (clean.endsWith(suffix)) clean else clean + suffix
+        val root = clean.removeSuffix("/chat/completions").removeSuffix("/embeddings").removeSuffix("/models")
+        val full = if (clean.endsWith(suffix)) clean else root + suffix
         val url = URL(full)
         require(url.protocol.equals("https", ignoreCase = true)) { "API 地址无效" }
         return url
@@ -45,6 +46,37 @@ internal object TapNestAiHttp {
                 conn.disconnect()
             }
         }
+
+    /** Fetch a provider's model list without sending a chat message or creating a memory. */
+    suspend fun models(config: AiEndpoint): List<String> = withContext(Dispatchers.IO) {
+        require(config.baseUrl.isNotBlank() && config.apiKey.isNotBlank()) {
+            "请填写 API 地址和 Key，再拉取模型列表"
+        }
+        val conn = endpoint(config.baseUrl, "/models").openConnection() as HttpURLConnection
+        try {
+            conn.requestMethod = "GET"
+            conn.connectTimeout = 12_000
+            conn.readTimeout = 30_000
+            conn.setRequestProperty("Authorization", "Bearer ${config.apiKey.trim()}")
+            conn.setRequestProperty("Accept", "application/json")
+            val code = conn.responseCode
+            if (code !in 200..299) error("拉取模型失败：HTTP $code，服务商可能未开放 /models")
+            val text = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            require(text.length < 2_000_000) { "模型列表过大" }
+            val root = JSONObject(text)
+            val arr = root.optJSONArray("data") ?: root.optJSONArray("models")
+                ?: error("接口未返回标准模型列表；仍可手动填写模型名")
+            (0 until minOf(arr.length(), 500)).mapNotNull { index ->
+                val value = arr.opt(index)
+                val name = when (value) {
+                    is JSONObject -> value.optString("id").ifBlank { value.optString("name") }
+                    is String -> value
+                    else -> ""
+                }.trim()
+                name.takeIf { it.isNotBlank() && it.length <= 150 }
+            }.distinct()
+        } finally { conn.disconnect() }
+    }
 
     suspend fun chat(config: AiEndpoint, system: String, turns: List<Pair<String, String>>): String {
         val messages = JSONArray()

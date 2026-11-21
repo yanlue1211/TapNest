@@ -175,11 +175,16 @@ class TapNestAiStore(context: Context) {
         write(memoryFile(id), json.encodeToString(updated))
     }
 
-    @Synchronized fun completeSummary(id: String, throughSequence: Long, text: String) {
+    @Synchronized fun completeSummary(
+        id: String,
+        throughSequence: Long,
+        text: String,
+        keepRecentOverride: Int? = null
+    ) {
         val state = getMemory(id)
         if (throughSequence <= state.lastSummarizedSequence) return
-        val keep = getSettings(id).memory.keepRecent
-        val retain = state.turns.takeLast(keep).map { it.sequence }.toSet()
+        val keep = (keepRecentOverride ?: getSettings(id).memory.keepRecent).coerceIn(0, 200)
+        val retain = if (keep == 0) emptySet() else state.turns.takeLast(keep).map { it.sequence }.toSet()
         val updated = state.copy(
             lastSummarizedSequence = throughSequence,
             memories = state.memories + TapNestMemory(text = text.take(3000)),
