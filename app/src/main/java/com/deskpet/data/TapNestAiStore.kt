@@ -200,12 +200,12 @@ class TapNestAiStore(context: Context) {
         require(content.isNotBlank()) { "记忆内容不能为空" }
         val state = getMemory(id)
         require(state.memories.any { it.id == memoryId }) { "这条记忆不存在" }
-        val updated = state.memories.map {
-            if (it.id == memoryId) it.copy(text = content, atMillis = System.currentTimeMillis(),
-                vector = emptyList()) else it
-        }
+        val edited = state.memories.first { it.id == memoryId }
+            .copy(text = content, atMillis = System.currentTimeMillis(), vector = emptyList())
+        // An edited memory becomes a recent memory, without changing its stable ID.
+        val updated = state.memories.filterNot { it.id == memoryId } + edited
         write(memoryFile(id), json.encodeToString(state.copy(memories = updated)))
-        return updated.first { it.id == memoryId }
+        return edited
     }
 
     @Synchronized fun deleteMemory(id: String, memoryId: String) {

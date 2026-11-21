@@ -690,7 +690,7 @@ class PetOverlayService : LifecycleService(), ViewModelStoreOwner, SavedStateReg
                 val options = runCatching {
                     withContext(Dispatchers.IO) { localAiStore.getSettings(id) }
                 }.getOrNull()
-                val minutes = options?.autoSpeakMinutes ?: 0
+                val minutes = if (options?.enabled == true) options.autoSpeakMinutes else 0
                 delay(if (minutes > 0) minutes * 60_000L else 15000L)
                 if (petId != id || !screenOn || aiMutex.isLocked || minutes <= 0) continue
                 if (options?.enabled == true) {

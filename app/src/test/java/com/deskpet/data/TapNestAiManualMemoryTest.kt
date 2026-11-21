@@ -22,6 +22,7 @@ class TapNestAiManualMemoryTest {
             store.setMemoryVector(id, first.id, listOf(0.3f, 0.5f), "原始记忆")
             val changed = store.getMemory(id).memories.first()
             assertEquals("修改后的记忆", changed.text)
+            assertEquals(first.id, store.getMemory(id).memories.last().id)
             assertTrue(changed.vector.isEmpty())
             val second = store.addMemory(id, "另一条记忆")
             store.deleteMemory(id, first.id)
