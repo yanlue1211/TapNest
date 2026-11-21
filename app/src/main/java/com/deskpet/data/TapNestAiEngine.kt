@@ -58,10 +58,10 @@ internal class TapNestAiEngine(private val store: TapNestAiStore) {
         if (!settings.enabled) return
         val options = settings.memory
         val state = store.getMemory(id)
-        val protected = state.turns.takeLast(options.keepRecent).map { it.sequence }.toSet()
-        val eligible = state.turns.filter {
-            it.sequence > state.lastSummarizedSequence && it.sequence !in protected
-        }
+        // The summary threshold counts NEW messages, independent of the raw
+        // history retention setting. Already-summarized recent turns may remain
+        // visible as raw context, but the sequence waterline prevents re-summary.
+        val eligible = state.turns.filter { it.sequence > state.lastSummarizedSequence }
         if (eligible.size < options.summarizeEvery) return
         // Do not clear any older turns until the configured summary API has succeeded.
         val summaryApi = if (
