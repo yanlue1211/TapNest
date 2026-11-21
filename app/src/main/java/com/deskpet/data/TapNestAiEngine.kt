@@ -60,7 +60,7 @@ internal class TapNestAiEngine(private val store: TapNestAiStore) {
 
     suspend fun summarizeIfNeeded(id: String) {
         summaryMutex.lock()
-        try { summarizeOneBatch(id, force = false, keepRecentOverride = null) }
+        try { summarizeOneBatch(id, force = false, keepRecentOverride = null, upperSequence = null) }
         finally { summaryMutex.unlock() }
     }
 
@@ -77,11 +77,17 @@ internal class TapNestAiEngine(private val store: TapNestAiStore) {
         val safeKeep = keepRecent.coerceIn(0, 200)
         summaryMutex.lock()
         try {
+            // Snapshot the boundary at button press. New messages arriving later
+            // remain unsummarized and cannot keep a paid loop running forever.
+            val initial = store.getMemory(id)
+            val boundary = initial.turns.lastOrNull()?.sequence ?: initial.lastSummarizedSequence
             var batches = 0
-            while (true) {
+            while (store.getMemory(id).lastSummarizedSequence < boundary) {
                 val before = store.getMemory(id)
-                val result = summarizeOneBatch(id, force = true, keepRecentOverride = safeKeep)
-                if (!result) break
+                val result = summarizeOneBatch(
+                    id, force = true, keepRecentOverride = safeKeep, upperSequence = boundary
+                )
+                check(result) { "仍有未总结消息但无法继续分批，未删除原聊天" }
                 batches++
                 onBatchCompleted(batches)
                 val after = store.getMemory(id)
@@ -96,7 +102,8 @@ internal class TapNestAiEngine(private val store: TapNestAiStore) {
     private suspend fun summarizeOneBatch(
         id: String,
         force: Boolean,
-        keepRecentOverride: Int?
+        keepRecentOverride: Int?,
+        upperSequence: Long?
     ): Boolean {
         val settings = store.getSettings(id)
         require(settings.enabled) { "请先开启 AI 模式" }
@@ -105,7 +112,10 @@ internal class TapNestAiEngine(private val store: TapNestAiStore) {
         // The summary threshold counts NEW messages, independent of the raw
         // history retention setting. Already-summarized recent turns may remain
         // visible as raw context, but the sequence waterline prevents re-summary.
-        val eligible = state.turns.filter { it.sequence > state.lastSummarizedSequence }
+        val eligible = state.turns.filter {
+            it.sequence > state.lastSummarizedSequence &&
+                (upperSequence == null || it.sequence <= upperSequence)
+        }
         if (eligible.isEmpty() || (!force && eligible.size < options.summarizeEvery)) return false
         // Do not clear any older turns until the configured summary API has succeeded.
         val summaryApi = if (

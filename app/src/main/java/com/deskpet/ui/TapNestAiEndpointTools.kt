@@ -105,7 +105,7 @@ internal fun TapNestAiEndpointTools(
                             onClick = {
                                 onSelectModel(model)
                                 expanded = false
-                                result = "已选中：$" + "{model}。点击保存后生效。"
+                                result = "已选中：${model}。点击保存后生效。"
                             }
                         )
                     }
