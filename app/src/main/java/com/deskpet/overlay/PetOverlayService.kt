@@ -29,6 +29,10 @@ import com.deskpet.R
 import com.deskpet.data.PetRepository
 import com.deskpet.data.model.PetInfo
 import com.deskpet.data.model.TapDialogue
+import com.deskpet.data.TapNestAiStore
+import com.deskpet.data.TapNestAiEngine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import com.deskpet.data.model.DragDirection
 import com.deskpet.data.model.PetAnimationState
 import com.deskpet.engine.*
@@ -55,6 +59,12 @@ class PetOverlayService : LifecycleService(), ViewModelStoreOwner, SavedStateReg
     private lateinit var companionStore: com.deskpet.data.CompanionStore
     private var reminderJob: Job? = null
     private var floatingPanel: CompanionFloatingPanel? = null
+    private var aiInputPanel: AiInputFloatingPanel? = null
+    private lateinit var localAiStore: TapNestAiStore
+    private val aiMutex = Mutex()
+    private var aiTapJob: Job? = null
+    private var aiAutoJob: Job? = null
+    private var pendingAiTaps = 0
     private var formPanel: FormFloatingPanel? = null
     private var formSwitchJob: Job? = null
     private var currentPet: PetInfo? = null
@@ -150,6 +160,55 @@ class PetOverlayService : LifecycleService(), ViewModelStoreOwner, SavedStateReg
         }
     }
 
+    private fun sendAiMessage(id: String, message: String) {
+        sc.launch {
+            aiMutex.withLock {
+                if (petId != id) return@withLock
+                try {
+                    val settings = withContext(Dispatchers.IO) { localAiStore.getSettings(id) }
+                    if (!settings.enabled) return@withLock
+                    displayTapLine("…", 55000L)
+                    val result = withContext(Dispatchers.IO) {
+                        TapNestAiEngine(localAiStore).reply(id, message)
+                    }
+                    if (petId == id && screenOn) {
+                        // One bubble at a time: long replies are displayed in readable chunks.
+                        val parts = result.text.chunked(160)
+                        for (part in parts) {
+                            if (petId != id || !screenOn) break
+                            displayTapLine(part, 10000L)
+                            if (parts.size > 1) delay(10000L)
+                        }
+                        if (result.warning.isNotBlank()) {
+                            Toast.makeText(this@PetOverlayService, result.warning, Toast.LENGTH_LONG).show()
+                        }
+                    }
+                } catch (e: CancellationException) { throw e }
+                catch (e: Exception) {
+                    if (petId == id && screenOn) {
+                        displayTapLine("API 请求失败，请检查网络、接口与模型设置", 6500L)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun scheduleTapChat(id: String) {
+        val settings = runCatching { localAiStore.getSettings(id) }.getOrNull() ?: return
+        if (!settings.enabled || !settings.tapChat) return
+        pendingAiTaps++
+        aiTapJob?.cancel()
+        aiTapJob = sc.launch {
+            delay(3000L)
+            val count = pendingAiTaps
+            pendingAiTaps = 0
+            if (petId == id && count >= settings.minTaps) {
+                val extra = if (count >= 5) "从第五下起使用已设置的生气动作；回复与实际动作协调。" else ""
+                sendAiMessage(id, "用户连续戳了你 ${count} 下，已停手超过三秒。请自然回应。${extra}")
+            }
+        }
+    }
+
     private fun onTap() {
         cancelCompanionAnimation()
         if (anim.isCodexPet()) {
@@ -168,6 +227,7 @@ class PetOverlayService : LifecycleService(), ViewModelStoreOwner, SavedStateReg
                 displayTapLine(line)
             }
         }
+        if (pet != null) scheduleTapChat(pet.id)
     }
 
     private fun onHoldClose() {
@@ -236,7 +296,29 @@ class PetOverlayService : LifecycleService(), ViewModelStoreOwner, SavedStateReg
 
     private fun onDoubleTap() {
         val id = petId ?: return
+        val settings = runCatching { localAiStore.getSettings(id) }.getOrNull()
+        if (settings?.enabled == true && settings.doubleTapInput) {
+            floatingPanel?.dismiss()
+            floatingPanel = null
+            formPanel?.dismiss()
+            formPanel = null
+            aiInputPanel?.dismiss()
+            aiInputPanel = AiInputFloatingPanel(
+                this, wm, this, this, this,
+                onSend = { text -> sendAiMessage(id, text) },
+                onInteraction = { openCompanionPanel() },
+                onClose = { aiInputPanel = null }
+            ).also { it.show(wx, wy, anim.petWidth.value, anim.petHeight.value, safeBounds()) }
+        } else {
+            openCompanionPanel()
+        }
+    }
+
+    private fun openCompanionPanel() {
+        val id = petId ?: return
         val person = currentPet ?: return
+        aiInputPanel?.dismiss()
+        aiInputPanel = null
         formPanel?.dismiss()
         formPanel = null
         floatingPanel?.dismiss()
@@ -246,6 +328,10 @@ class PetOverlayService : LifecycleService(), ViewModelStoreOwner, SavedStateReg
                 anim.setAffection(affection)
                 displayTapLine(line)
                 animateCompanion(id, action, emoji, artwork)
+                val settings = runCatching { localAiStore.getSettings(id) }.getOrNull()
+                if (settings?.enabled == true && settings.interactionChat) {
+                    sendAiMessage(id, "用户与你进行了${action.name}互动（道具：${emoji}，事件：${line}）。请自然回应。")
+                }
             },
             onClose = {
                 floatingPanel?.dismiss()
@@ -322,12 +408,17 @@ class PetOverlayService : LifecycleService(), ViewModelStoreOwner, SavedStateReg
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         repo = (application as com.deskpet.DeskPetApp).petRepository
         companionStore = com.deskpet.data.CompanionStore(this)
+        localAiStore = TapNestAiStore(this)
         sc.launch {
             OverlayState.interactions.collect { event ->
                 if (event.petId == petId) {
                     anim.setAffection(event.affection)
                     displayTapLine(event.line)
                     animateCompanion(event.petId, event.action, event.emoji, null)
+                    val settings = runCatching { localAiStore.getSettings(event.petId) }.getOrNull()
+                    if (settings?.enabled == true && settings.interactionChat) {
+                        sendAiMessage(event.petId, "用户与你互动：${event.action.name}，${event.emoji}，${event.line}。请自然回应。")
+                    }
                 }
             }
         }
@@ -485,6 +576,11 @@ class PetOverlayService : LifecycleService(), ViewModelStoreOwner, SavedStateReg
         auto?.stop()
         speechJob?.cancel()
         reminderJob?.cancel()
+        aiTapJob?.cancel()
+        aiAutoJob?.cancel()
+        pendingAiTaps = 0
+        aiInputPanel?.dismiss()
+        aiInputPanel = null
         floatingPanel?.dismiss()
         floatingPanel = null
         formPanel?.dismiss()
@@ -559,12 +655,40 @@ class PetOverlayService : LifecycleService(), ViewModelStoreOwner, SavedStateReg
         }
         speechJob?.cancel()
         reminderJob?.cancel()
+        aiTapJob?.cancel()
+        aiAutoJob?.cancel()
+        pendingAiTaps = 0
+        aiInputPanel?.dismiss()
+        aiInputPanel = null
         floatingPanel?.dismiss()
         floatingPanel = null
         speechBubble?.dismiss()
         currentPet = info
         touchLineIndex = 0
         petId = id
+        aiAutoJob = sc.launch {
+            while (isActive && petId == id) {
+                val options = runCatching {
+                    withContext(Dispatchers.IO) { localAiStore.getSettings(id) }
+                }.getOrNull()
+                val minutes = options?.autoSpeakMinutes ?: 0
+                delay(if (minutes > 0) minutes * 60_000L else 15000L)
+                if (petId != id || !screenOn || aiMutex.isLocked || minutes <= 0) continue
+                if (options?.enabled == true) {
+                    sendAiMessage(id, "现在可以自然地和用户主动说一句话。不必每次都找话题，也不要假装看见屏幕。")
+                } else {
+                    val pet = currentPet
+                    if (pet?.tapBubbleEnabled == true) {
+                        val lines = anim.tapDialogues(pet.tapDialogues)
+                        val line = TapDialogue.at(lines, touchLineIndex)
+                        if (line != null) {
+                            touchLineIndex = (touchLineIndex + 1) % lines.size
+                            displayTapLine(line)
+                        }
+                    }
+                }
+            }
+        }
         wx = info.positionX
         wy = info.positionY
         // 解析 pet.json / 读取图片尺寸都是磁盘 IO，必须离开主线程
@@ -624,7 +748,8 @@ class PetOverlayService : LifecycleService(), ViewModelStoreOwner, SavedStateReg
                 currentPet = info
                 anim.setAffection(com.deskpet.data.CompanionAffection.at(
                     companionStore.load(id), System.currentTimeMillis()))
-                if (!info.tapBubbleEnabled || anim.tapDialogues(info.tapDialogues).isEmpty()) {
+                val aiEnabled = runCatching { localAiStore.getSettings(id).enabled }.getOrDefault(false)
+                if (!aiEnabled && (!info.tapBubbleEnabled || anim.tapDialogues(info.tapDialogues).isEmpty())) {
                     speechJob?.cancel()
                     speechBubble?.dismiss()
                 }
