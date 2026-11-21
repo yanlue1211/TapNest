@@ -6,7 +6,12 @@ import org.json.JSONObject
  * Overlay-only speech protocol. The stored chat history is ALWAYS readable
  * text, not the transport JSON. In-app chat and summary APIs stay plain text.
  */
-internal data class TapNestBubbleReply(val historyText: String, val bubbles: List<String>)
+internal data class TapNestBubbleReply(
+    val historyText: String,
+    val bubbles: List<String>,
+    /** Original model message boundaries (unmodified, for atomic local chat storage). */
+    val messageLines: List<String>
+)
 
 internal object TapNestAiBubbleFormat {
     const val MAX_BUBBLE_CHARS = 60
@@ -49,7 +54,9 @@ internal object TapNestAiBubbleFormat {
             }
         } else listOf(response)
 
-        if (transportMalformed) return TapNestBubbleReply(response, listOf(BAD_FORMAT_NOTICE))
+        if (transportMalformed) return TapNestBubbleReply(
+            response, listOf(BAD_FORMAT_NOTICE), listOf(response)
+        )
 
         val normalized = lines.filter { it.isNotBlank() }
         val history = normalized.joinToString("\n").ifBlank { response }
@@ -68,7 +75,7 @@ internal object TapNestAiBubbleFormat {
             if (limited.size >= MAX_VISIBLE_BUBBLES) limited.removeAt(limited.lastIndex)
             limited.add(MORE_NOTICE)
         }
-        return TapNestBubbleReply(history, limited)
+        return TapNestBubbleReply(history, limited, normalized.ifEmpty { listOf(history) })
     }
 
     private fun splitForBubble(input: String): List<String> {

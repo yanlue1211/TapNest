@@ -65,7 +65,15 @@ internal class TapNestAiEngine(private val store: TapNestAiStore) {
         val rawAnswer = TapNestAiHttp.chat(settings.chat, instruction, raw)
         val bubbleReply = if (bubbleFormat) TapNestAiBubbleFormat.parse(rawAnswer) else null
         val answer = bubbleReply?.historyText ?: rawAnswer
-        store.appendTurn(petId, "assistant", answer)
+        if (bubbleFormat && bubbleReply != null) {
+            // All messages from ONE paid generation are saved together in one
+            // atomic file replacement. The daily chat shows true separate bubbles
+            // without ever showing the JSON envelope or splitting the model turn
+            // into additional API calls.
+            store.appendTurns(petId, "assistant", bubbleReply.messageLines)
+        } else {
+            store.appendTurn(petId, "assistant", answer)
+        }
         // Text history is the readable speech, never the JSON envelope. The UI
         // continues to show its own conventional natural-language text replies.
         return Answer(answer, warning, bubbleReply?.bubbles ?: emptyList())
