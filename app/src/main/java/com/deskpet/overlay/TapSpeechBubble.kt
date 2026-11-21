@@ -5,80 +5,113 @@ import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
-import android.os.Build
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
+import android.widget.FrameLayout
 import android.widget.TextView
-import kotlin.math.max
 import kotlin.math.min
 
 /**
- * Display-only overlay: NEVER receives taps, cannot steal focus or drag/scale gestures.
- * Kept separate from the pet canvas so the character's hitbox and saved size never change.
- * No images, TTS, APIs or network resources involved.
+ * Speech is drawn inside a transparent FIXED-SIZE surface. On some Android/Harmony
+ * compositors, changing a translucent TYPE_APPLICATION_OVERLAY's width/height
+ * while it contains an old tiny frame causes that old buffer to be magnified
+ * across the screen for one frame. Never resize the WM surface for new text.
+ *
+ * The visible rounded TextView remains WRAP_CONTENT inside that fixed surface.
+ * All windows are FLAG_NOT_TOUCHABLE and are unrelated to PNG or AI APIs.
  */
 internal class TapSpeechBubble(
     private val context: Context,
     private val wm: WindowManager
 ) {
-    private var view: TextView? = null
-    // Thinking is an independent non-touchable chip: fixed tap speech can update
-    // immediately without hiding the ongoing model request status.
+    private var speechSurface: FrameLayout? = null
+    private var speechText: TextView? = null
     private var thinkingView: TextView? = null
+
     private val density get() = context.resources.displayMetrics.density
-    private fun px(dp: Float) = (dp * density).toInt()
+    private fun px(dp: Float): Int = (dp * density).toInt().coerceAtLeast(1)
+    private val surfaceWidth get() = min(
+        px(245f), (context.resources.displayMetrics.widthPixels - px(16f)).coerceAtLeast(1)
+    )
+    private val surfaceHeight get() = min(
+        px(176f), (context.resources.displayMetrics.heightPixels / 3).coerceAtLeast(1)
+    )
+
+    private fun windowParams(width: Int, height: Int) = WindowManager.LayoutParams(
+        width,
+        height,
+        WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+        PixelFormat.TRANSLUCENT
+    ).apply {
+        // Android 12+ restricts touches through highly opaque untrusted overlays.
+        alpha = 0.75f
+        gravity = Gravity.TOP or Gravity.LEFT
+    }
 
     fun show(message: String, reveal: Boolean = true) {
         val safe = message.trim().take(180)
-        if (safe.isEmpty()) { dismiss(); return }
-        val bubble = view ?: TextView(context).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            setTextColor(Color.rgb(53, 75, 64))
-            setLineSpacing(px(2f).toFloat(), 1f)
-            setPadding(px(12f), px(9f), px(12f), px(9f))
-            maxLines = 6
-            ellipsize = android.text.TextUtils.TruncateAt.END
-            gravity = Gravity.CENTER
-            background = GradientDrawable().apply {
-                setColor(Color.rgb(250, 255, 251))
-                setCornerRadius(px(16f).toFloat())
-                setStroke(px(1f).coerceAtLeast(1), Color.rgb(179, 216, 196))
+        if (safe.isEmpty()) {
+            dismissSpeech()
+            return
+        }
+
+        var text = speechText
+        if (speechSurface == null) {
+            // Never make the speech TextView itself an Android window. Its width
+            // changes with the sentence, so the WM surface must not follow it.
+            val surface = FrameLayout(context).apply {
+                setBackgroundColor(Color.TRANSPARENT)
+                clipChildren = false
+                clipToPadding = false
             }
-            elevation = px(3f).toFloat()
-        }
-        bubble.text = safe
-        bubble.visibility = if (reveal) View.VISIBLE else View.INVISIBLE
-        // Android 12+ blocks touch-through of untrusted overlays above the opacity threshold.
-        // Use a sub-0.8 window alpha so underlying apps remain usable when a bubble is visible.
-        val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
-            PixelFormat.TRANSLUCENT
-        ).apply {
-            alpha = 0.75f
-            gravity = Gravity.TOP or Gravity.LEFT
-        }
-        try {
-            if (view == null) {
-                wm.addView(bubble, params)
-                view = bubble
+            text = TextView(context).apply {
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                setTextColor(Color.rgb(53, 75, 64))
+                setLineSpacing(px(2f).toFloat(), 1f)
+                setPadding(px(12f), px(9f), px(12f), px(9f))
+                maxLines = 6
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                gravity = Gravity.CENTER
+                maxWidth = surfaceWidth
+                maxHeight = surfaceHeight
+                background = GradientDrawable().apply {
+                    setColor(Color.rgb(250, 255, 251))
+                    setCornerRadius(px(16f).toFloat())
+                    setStroke(px(1f), Color.rgb(179, 216, 196))
+                }
+                elevation = px(3f).toFloat()
+                visibility = View.INVISIBLE
             }
-            bubble.visibility = if (reveal) View.VISIBLE else View.INVISIBLE
-        } catch (_: Exception) {
-            view = null
+            surface.addView(
+                text,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+                )
+            )
+            try {
+                wm.addView(surface, windowParams(surfaceWidth, surfaceHeight))
+                speechSurface = surface
+                speechText = text
+            } catch (_: Exception) {
+                return
+            }
         }
+        // The parent remains transparent and permanently the same size.
+        // Only this child's text/visibility changes between taps.
+        text?.text = safe
+        text?.visibility = if (reveal) View.VISIBLE else View.INVISIBLE
     }
 
-    /** Attach the transparent speech surface once at startup, not during first tap. */
+    /** Attach both invisible windows BEFORE the first interaction. */
     fun warm() {
-        if (view != null) return
         show("…", reveal = false)
         setThinking(true, prewarm = true)
     }
@@ -88,8 +121,8 @@ internal class TapSpeechBubble(
             thinkingView?.visibility = View.INVISIBLE
             return
         }
-        if (thinkingView != null) {
-            thinkingView?.visibility = if (prewarm) View.INVISIBLE else View.VISIBLE
+        thinkingView?.let {
+            it.visibility = if (prewarm) View.INVISIBLE else View.VISIBLE
             return
         }
         val chip = TextView(context).apply {
@@ -97,30 +130,18 @@ internal class TapSpeechBubble(
             contentDescription = "AI 正在回复"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
             setTextColor(Color.rgb(53, 92, 68))
-            setPadding(px(9f), px(1f), px(9f), px(5f))
+            setPadding(px(6f), px(1f), px(6f), px(4f))
             gravity = Gravity.CENTER
             background = GradientDrawable().apply {
                 setColor(Color.rgb(226, 245, 230))
                 setCornerRadius(px(20f).toFloat())
-                setStroke(px(1f).coerceAtLeast(1), Color.rgb(166, 212, 180))
+                setStroke(px(1f), Color.rgb(166, 212, 180))
             }
+            visibility = View.INVISIBLE
         }
-        val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
-            PixelFormat.TRANSLUCENT
-        ).apply {
-            alpha = 0.75f
-            gravity = Gravity.TOP or Gravity.LEFT
-        }
+        // The thinking chip also keeps a fixed-size WM buffer and only moves.
         try {
-            chip.visibility = View.INVISIBLE
-            wm.addView(chip, params)
+            wm.addView(chip, windowParams(px(40f), px(36f)))
             thinkingView = chip
             chip.visibility = if (prewarm) View.INVISIBLE else View.VISIBLE
         } catch (_: Exception) {
@@ -130,61 +151,64 @@ internal class TapSpeechBubble(
 
     fun follow(petX: Float, petY: Float, petWidth: Int, petHeight: Int, safe: Rect) {
         val margin = px(8f)
-        view?.takeIf { it.visibility == View.VISIBLE }?.let { v ->
-            val maxBubbleWidth = min(px(245f), max(px(130f), safe.width() - px(16f)))
-            v.maxWidth = maxBubbleWidth
-            v.measure(
-                View.MeasureSpec.makeMeasureSpec(maxBubbleWidth, View.MeasureSpec.AT_MOST),
-                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
-            )
-            val width = v.measuredWidth.coerceAtLeast(1)
-            val height = v.measuredHeight.coerceAtLeast(1)
-            val xMax = (safe.right - margin - width).coerceAtLeast(safe.left + margin)
-            val x = (petX + petWidth / 2f - width / 2f).toInt()
-                .coerceIn(safe.left + margin, xMax)
-            val above = petY.toInt() - height - px(10f)
-            val below = (petY + petHeight + px(10f)).toInt()
-            val intendedY = if (above >= safe.top) above else below
-            val y = intendedY.coerceIn(safe.top, (safe.bottom - height).coerceAtLeast(safe.top))
-            (v.layoutParams as? WindowManager.LayoutParams)?.let { p ->
-                p.x = x
-                p.y = y
-                p.width = width
-                p.height = height
-                try { wm.updateViewLayout(v, p) } catch (_: Exception) { dismissSpeech() }
+        val speech = speechSurface
+        val text = speechText
+        if (speech != null && text?.visibility == View.VISIBLE) {
+            (speech.layoutParams as? WindowManager.LayoutParams)?.let { p ->
+                // Both window dimensions stay CONSTANT. Do not use a measured
+                // text width/height as WM width/height or Android may stretch
+                // the previous tiny buffer to full screen for a video frame.
+                val w = p.width.coerceAtLeast(1)
+                val h = p.height.coerceAtLeast(1)
+                val x = (petX + petWidth / 2f - w / 2f).toInt()
+                    .coerceIn(safe.left + margin, (safe.right - w - margin).coerceAtLeast(safe.left + margin))
+                val above = (petY - h - px(10f)).toInt()
+                val putAbove = above >= safe.top + margin
+                val desiredY = if (putAbove) above else (petY + petHeight + px(10f)).toInt()
+                val y = desiredY.coerceIn(safe.top + margin,
+                    (safe.bottom - h - margin).coerceAtLeast(safe.top + margin))
+
+                val alignment = (if (putAbove) Gravity.BOTTOM else Gravity.TOP) or Gravity.CENTER_HORIZONTAL
+                (text.layoutParams as? FrameLayout.LayoutParams)?.let { child ->
+                    if (child.gravity != alignment) {
+                        child.gravity = alignment
+                        text.layoutParams = child // Only re-layout child; parent WM size stays fixed.
+                    }
+                }
+                if (p.x != x || p.y != y) {
+                    p.x = x
+                    p.y = y
+                    try { wm.updateViewLayout(speech, p) } catch (_: Exception) { dismissSpeech() }
+                }
             }
         }
-        thinkingView?.takeIf { it.visibility == View.VISIBLE }?.let { v ->
-            v.measure(
-                View.MeasureSpec.makeMeasureSpec(px(80f), View.MeasureSpec.AT_MOST),
-                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
-            )
-            val width = v.measuredWidth.coerceAtLeast(1)
-            val height = v.measuredHeight.coerceAtLeast(1)
-            val x = (petX + petWidth - width / 2f).toInt()
-                .coerceIn(safe.left + margin, (safe.right - width - margin).coerceAtLeast(safe.left + margin))
-            val y = (petY - height / 2f).toInt()
-                .coerceIn(safe.top, (safe.bottom - height).coerceAtLeast(safe.top))
-            (v.layoutParams as? WindowManager.LayoutParams)?.let { p ->
-                p.x = x
-                p.y = y
-                p.width = width
-                p.height = height
-                try { wm.updateViewLayout(v, p) } catch (_: Exception) { setThinking(false) }
+        thinkingView?.takeIf { it.visibility == View.VISIBLE }?.let { chip ->
+            (chip.layoutParams as? WindowManager.LayoutParams)?.let { p ->
+                val w = p.width.coerceAtLeast(1)
+                val h = p.height.coerceAtLeast(1)
+                val x = (petX + petWidth - w / 2f).toInt()
+                    .coerceIn(safe.left + margin, (safe.right - w - margin).coerceAtLeast(safe.left + margin))
+                val y = (petY - h / 2f).toInt()
+                    .coerceIn(safe.top + margin, (safe.bottom - h - margin).coerceAtLeast(safe.top + margin))
+                if (p.x != x || p.y != y) {
+                    p.x = x
+                    p.y = y
+                    try { wm.updateViewLayout(chip, p) } catch (_: Exception) { setThinking(false) }
+                }
             }
         }
     }
 
-    /** Hides a completed speech bubble without erasing the pending AI indicator. */
+    /** Hides ONLY speech; waiting AI status stays visible. */
     fun dismissSpeech() {
-        // Keep the attached, non-touchable window to prevent add/remove flicker
-        // when rapidly tapping again. Full cleanup is done on pet/service exit.
-        view?.visibility = View.INVISIBLE
+        speechText?.visibility = View.INVISIBLE
     }
 
+    /** Full cleanup on pet switch / service destruction. */
     fun dismiss() {
-        view?.let { runCatching { wm.removeView(it) } }
-        view = null
+        speechSurface?.let { runCatching { wm.removeView(it) } }
+        speechSurface = null
+        speechText = null
         thinkingView?.let { runCatching { wm.removeView(it) } }
         thinkingView = null
     }
