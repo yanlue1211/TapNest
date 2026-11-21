@@ -9,6 +9,12 @@ package com.deskpet.data
  */
 internal class TapNestAiEngine(private val store: TapNestAiStore) {
     data class Answer(val text: String, val warning: String = "")
+    data class ManualSummaryResult(val batches: Int, val lastSummarizedSequence: Long)
+
+    companion object {
+        // Shared across overlay and in-app chat: don't charge twice for racing summaries.
+        private val summaryMutex = kotlinx.coroutines.sync.Mutex()
+    }
 
     suspend fun reply(petId: String, input: String, origin: String = "chat"): Answer {
         val settings = store.getSettings(petId)
@@ -53,15 +59,54 @@ internal class TapNestAiEngine(private val store: TapNestAiStore) {
     }
 
     suspend fun summarizeIfNeeded(id: String) {
+        summaryMutex.lock()
+        try { summarizeOneBatch(id, force = false, keepRecentOverride = null) }
+        finally { summaryMutex.unlock() }
+    }
+
+    /**
+     * Explicit button only: summarize every not-yet-summarized message, in safe
+     * sequential batches. The selected raw-turn retention applies to this run only.
+     * Successful batches are committed even if a later provider call fails.
+     */
+    suspend fun summarizeAllUnsummarized(
+        id: String,
+        keepRecent: Int,
+        onBatchCompleted: suspend (Int) -> Unit = {}
+    ): ManualSummaryResult {
+        val safeKeep = keepRecent.coerceIn(0, 200)
+        summaryMutex.lock()
+        try {
+            var batches = 0
+            while (true) {
+                val before = store.getMemory(id)
+                val result = summarizeOneBatch(id, force = true, keepRecentOverride = safeKeep)
+                if (!result) break
+                batches++
+                onBatchCompleted(batches)
+                val after = store.getMemory(id)
+                check(after.lastSummarizedSequence > before.lastSummarizedSequence) {
+                    "记忆整理进度没有推进，已停止，避免重复调用"
+                }
+            }
+            return ManualSummaryResult(batches, store.getMemory(id).lastSummarizedSequence)
+        } finally { summaryMutex.unlock() }
+    }
+
+    private suspend fun summarizeOneBatch(
+        id: String,
+        force: Boolean,
+        keepRecentOverride: Int?
+    ): Boolean {
         val settings = store.getSettings(id)
-        if (!settings.enabled) return
+        require(settings.enabled) { "请先开启 AI 模式" }
         val options = settings.memory
         val state = store.getMemory(id)
         // The summary threshold counts NEW messages, independent of the raw
         // history retention setting. Already-summarized recent turns may remain
         // visible as raw context, but the sequence waterline prevents re-summary.
         val eligible = state.turns.filter { it.sequence > state.lastSummarizedSequence }
-        if (eligible.size < options.summarizeEvery) return
+        if (eligible.isEmpty() || (!force && eligible.size < options.summarizeEvery)) return false
         // Do not clear any older turns until the configured summary API has succeeded.
         val summaryApi = if (
             settings.summary.baseUrl.isBlank() &&
@@ -79,7 +124,7 @@ internal class TapNestAiEngine(private val store: TapNestAiStore) {
             batch.add(turn)
             remainingChars -= estimate
         }
-        if (batch.isEmpty()) return
+        require(batch.isNotEmpty()) { "存在超过单次总结长度的消息，未删除原聊天；请手动整理此段记录" }
         val text = batch.joinToString("\n") { "${it.role} [${it.origin}] @ ${it.atMillis}: ${it.content}" }
         val summary = TapNestAiHttp.chat(
             summaryApi,
@@ -92,8 +137,8 @@ internal class TapNestAiEngine(private val store: TapNestAiStore) {
             listOf("user" to text.take(20000))
         )
         val before = state.memories.map { it.id }.toSet()
-        store.completeSummary(id, batch.last().sequence, summary)
-        val fresh = store.getMemory(id).memories.lastOrNull { it.id !in before } ?: return
+        store.completeSummary(id, batch.last().sequence, summary, keepRecentOverride)
+        val fresh = store.getMemory(id).memories.lastOrNull { it.id !in before } ?: return false
         if (settings.embedding.configured()) {
             // The text memory is already committed; a vector failure must not
             // be misreported as a failed summary or cause duplicate summaries.
@@ -103,5 +148,6 @@ internal class TapNestAiEngine(private val store: TapNestAiStore) {
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (_: Exception) { /* Memory remains usable through recent recall. */ }
         }
+        return true
     }
 }
