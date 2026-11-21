@@ -29,7 +29,7 @@ class TapNestAiBubbleFormatTest {
     @Test fun malformedJsonIsPreservedButNeverShownAsRawTransport() {
         val raw = """{"messages":["第一句","第二句" """
         val result = TapNestAiBubbleFormat.parse(raw)
-        assertEquals(raw, result.historyText)
+        assertEquals(raw.trim(), result.historyText)
         assertEquals(1, result.bubbles.size)
         assertFalse(result.bubbles[0].contains("messages"))
         assertFalse(result.bubbles[0].contains("{"))
@@ -42,6 +42,14 @@ class TapNestAiBubbleFormatTest {
         assertTrue(result.bubbles.size > 1)
         assertTrue(result.bubbles.all { it.length <= 60 })
         assertEquals(text, result.bubbles.joinToString("").replace(" ", ""))
+    }
+
+    @Test fun accidentalProviderPreambleStillYieldsCleanOrderedMessages() {
+        val reply = TapNestAiBubbleFormat.parse(
+            "好的，以下是输出：\\n```json\\n{\"messages\":[\"先看看这个。\",\"还有一件事！\"]}\\n```".replace("\\\\n", "\\n")
+        )
+        assertEquals(listOf("先看看这个。", "还有一件事！"), reply.bubbles)
+        assertEquals("先看看这个。\n还有一件事！", reply.historyText)
     }
 
     @Test fun longStructuredReplyIsBoundedAndStoredInFull() {

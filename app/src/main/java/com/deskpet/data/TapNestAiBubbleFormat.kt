@@ -31,10 +31,19 @@ internal object TapNestAiBubbleFormat {
             response.substringAfter('\n', response)
                 .removeSuffix("```").trim()
         } else response
+        // Some providers prepend a phrase or append a note despite a strict
+        // system prompt. Extract the one JSON object when its messages key is
+        // present, instead of displaying literal JSON punctuation on desktop.
+        val transportLike = unwrapped.contains("\"messages\"") && unwrapped.contains('{')
+        val firstBrace = unwrapped.indexOf('{')
+        val lastBrace = unwrapped.lastIndexOf('}')
+        val candidate = if (transportLike && firstBrace >= 0 && lastBrace > firstBrace) {
+            unwrapped.substring(firstBrace, lastBrace + 1)
+        } else unwrapped
         var transportMalformed = false
-        val lines = if (unwrapped.startsWith("{")) {
+        val lines = if (candidate.startsWith("{")) {
             try {
-                val root = JSONObject(unwrapped)
+                val root = JSONObject(candidate)
                 val messages = root.optJSONArray("messages")
                 if (messages == null || messages.length() == 0) {
                     transportMalformed = true
@@ -52,6 +61,9 @@ internal object TapNestAiBubbleFormat {
                 transportMalformed = true
                 emptyList()
             }
+        } else if (transportLike) {
+            transportMalformed = true
+            emptyList()
         } else listOf(response)
 
         if (transportMalformed) return TapNestBubbleReply(
@@ -75,7 +87,10 @@ internal object TapNestAiBubbleFormat {
             if (limited.size >= MAX_VISIBLE_BUBBLES) limited.removeAt(limited.lastIndex)
             limited.add(MORE_NOTICE)
         }
-        return TapNestBubbleReply(history, limited, normalized.ifEmpty { listOf(history) })
+        return TapNestBubbleReply(
+            history, limited,
+            normalized.takeIf { it.isNotEmpty() && it.size <= 100 } ?: listOf(history)
+        )
     }
 
     private fun splitForBubble(input: String): List<String> {
