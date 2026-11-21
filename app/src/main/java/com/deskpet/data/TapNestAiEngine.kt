@@ -99,7 +99,7 @@ internal class TapNestAiEngine(private val store: TapNestAiStore) {
             // be misreported as a failed summary or cause duplicate summaries.
             try {
                 val vector = TapNestAiHttp.embed(settings.embedding, fresh.text)
-                store.setMemoryVector(id, fresh.id, vector)
+                store.setMemoryVector(id, fresh.id, vector, fresh.text)
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (_: Exception) { /* Memory remains usable through recent recall. */ }
         }

@@ -215,12 +215,12 @@ class TapNestAiStore(context: Context) {
         ))
     }
 
-    @Synchronized fun setMemoryVector(id: String, memoryId: String, vector: List<Float>) {
+    @Synchronized fun setMemoryVector(id: String, memoryId: String, vector: List<Float>, expectedText: String? = null) {
         if (vector.isEmpty() || vector.size > 8192) return
         val state = getMemory(id)
         if (state.memories.none { it.id == memoryId }) return
         val updated = state.copy(memories = state.memories.map {
-            if (it.id == memoryId) it.copy(vector = vector) else it
+            if (it.id == memoryId && (expectedText == null || it.text == expectedText)) it.copy(vector = vector) else it
         })
         write(memoryFile(id), json.encodeToString(updated))
     }
