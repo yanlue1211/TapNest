@@ -46,7 +46,7 @@ class TapNestAiBubbleFormatTest {
 
     @Test fun accidentalProviderPreambleStillYieldsCleanOrderedMessages() {
         val reply = TapNestAiBubbleFormat.parse(
-            "好的，以下是输出：\\n```json\\n{\"messages\":[\"先看看这个。\",\"还有一件事！\"]}\\n```".replace("\\\\n", "\\n")
+            "好的，以下是输出：\n```json\n{\"messages\":[\"先看看这个。\",\"还有一件事！\"]}\n```"
         )
         assertEquals(listOf("先看看这个。", "还有一件事！"), reply.bubbles)
         assertEquals("先看看这个。\n还有一件事！", reply.historyText)
