@@ -10,14 +10,14 @@ package com.deskpet.data
 internal class TapNestAiEngine(private val store: TapNestAiStore) {
     data class Answer(val text: String, val warning: String = "")
 
-    suspend fun reply(petId: String, input: String): Answer {
+    suspend fun reply(petId: String, input: String, origin: String = "chat"): Answer {
         val settings = store.getSettings(petId)
         require(settings.enabled) { "此角色尚未开启 API 对话" }
         require(settings.chat.configured()) { "请在伙伴小屋填写对话 API" }
         val message = input.trim().take(8000)
         require(message.isNotEmpty()) { "消息为空" }
         // Save user's actual input even if the network fails, so it isn't lost.
-        store.appendTurn(petId, "user", message)
+        store.appendTurn(petId, "user", message, origin)
         val memoryBeforeReply = store.getMemory(petId)
         val options = settings.memory
         var warning = ""
@@ -80,7 +80,7 @@ internal class TapNestAiEngine(private val store: TapNestAiStore) {
             remainingChars -= estimate
         }
         if (batch.isEmpty()) return
-        val text = batch.joinToString("\n") { "${it.role} @ ${it.atMillis}: ${it.content}" }
+        val text = batch.joinToString("\n") { "${it.role} [${it.origin}] @ ${it.atMillis}: ${it.content}" }
         val summary = TapNestAiHttp.chat(
             summaryApi,
             """

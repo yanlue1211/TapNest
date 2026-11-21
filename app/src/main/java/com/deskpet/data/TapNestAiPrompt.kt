@@ -68,8 +68,14 @@ internal object TapNestAiPrompt {
         turns: List<TapNestChatTurn>,
         zone: TimeZone = TimeZone.getDefault()
     ): List<Pair<String, String>> = turns.map { turn ->
+        val content = when (turn.origin) {
+            "event" -> "【桌宠交互或主动发言事件，并非用户亲口说的话】" + turn.content
+            "bubble" -> "【桌宠曾经说过的固定台词】" + turn.content
+            "reminder" -> "【用户设定的提醒】" + turn.content
+            else -> turn.content
+        }
         turn.role to if (settings.showHistoryTimestamps) {
-            "[" + time(turn.atMillis, zone) + "] " + turn.content
-        } else turn.content
+            "[" + time(turn.atMillis, zone) + "] " + content
+        } else content
     }
 }

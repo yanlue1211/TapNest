@@ -74,7 +74,9 @@ data class TapNestChatTurn(
     val sequence: Long,
     val role: String,
     val content: String,
-    val atMillis: Long
+    val atMillis: Long,
+    /** chat=ordinary user/AI turn; event=pet interaction/autonomous request; bubble=fixed pet speech. */
+    val origin: String = "chat"
 )
 
 @Serializable
@@ -158,15 +160,16 @@ class TapNestAiStore(context: Context) {
         return json.decodeFromString<TapNestMemoryState>(raw)
     }
 
-    @Synchronized fun appendTurn(id: String, role: String, text: String) {
+    @Synchronized fun appendTurn(id: String, role: String, text: String, origin: String = "chat") {
         require(role == "user" || role == "assistant")
+        require(origin in setOf("chat", "event", "bubble", "reminder"))
         val state = getMemory(id)
         require(text.isNotBlank())
         val updated = state.copy(
             nextSequence = state.nextSequence + 1,
             turns = state.turns + TapNestChatTurn(
                 sequence = state.nextSequence, role = role, content = text.take(8000),
-                atMillis = System.currentTimeMillis()
+                atMillis = System.currentTimeMillis(), origin = origin
             )
         )
         write(memoryFile(id), json.encodeToString(updated))

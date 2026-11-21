@@ -52,6 +52,23 @@ class TapNestAiMemoryTest {
         }
     }
 
+    @Test fun eventsAndPetBubblesShareHistoryWithoutBeingMislabelled() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val store = TapNestAiStore(context)
+        val id = "aitest_" + UUID.randomUUID().toString().replace("-", "")
+        try {
+            store.appendTurn(id, "user", "你好")
+            store.appendTurn(id, "assistant", "你好呀")
+            store.appendTurn(id, "user", "连续戳动三次", origin = "event")
+            store.appendTurn(id, "assistant", "别戳了啦", origin = "bubble")
+            val turns = store.getMemory(id).turns
+            assertEquals(listOf("chat", "chat", "event", "bubble"), turns.map { it.origin })
+            val model = TapNestAiPrompt.history(TapNestAiSettings(), turns)
+            assertTrue(model[2].second.contains("并非用户亲口说的话"))
+            assertTrue(model[3].second.contains("桌宠曾经说过的固定台词"))
+        } finally { store.delete(id) }
+    }
+
     @Test fun settingsStayPerPetAndSecretsDoNotLeakIntoMemories() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val store = TapNestAiStore(context)

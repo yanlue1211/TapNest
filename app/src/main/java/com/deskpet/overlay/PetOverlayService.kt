@@ -56,6 +56,10 @@ class PetOverlayService : LifecycleService(), ViewModelStoreOwner, SavedStateReg
     private var auto: AutonomousBehavior? = null
     private var speechBubble: TapSpeechBubble? = null
     private var speechJob: Job? = null
+    private data class PendingBubble(val text: String, val dwellMs: Long)
+    private val bubbleQueue = ArrayDeque<PendingBubble>()
+    // Each bubble remains readable, and consecutive bubbles have a 1.5s pause.
+    private val bubbleGapMillis = 1500L
     private lateinit var companionStore: com.deskpet.data.CompanionStore
     private var reminderJob: Job? = null
     private var floatingPanel: CompanionFloatingPanel? = null
@@ -112,7 +116,7 @@ class PetOverlayService : LifecycleService(), ViewModelStoreOwner, SavedStateReg
                     anim.stop()
                     (cv as? Live2DOverlayView)?.pauseRenderer()
                     auto?.stop()
-                    speechJob?.cancel()
+                    clearSpeechQueue()
                     speechBubble?.dismiss()
                 }
                 Intent.ACTION_SCREEN_ON -> {
@@ -161,16 +165,16 @@ class PetOverlayService : LifecycleService(), ViewModelStoreOwner, SavedStateReg
         }
     }
 
-    private fun sendAiMessage(id: String, message: String) {
+    private fun sendAiMessage(id: String, message: String, origin: String = "event") {
         sc.launch {
             aiMutex.withLock {
                 if (petId != id) return@withLock
                 try {
                     val settings = withContext(Dispatchers.IO) { localAiStore.getSettings(id) }
                     if (!settings.enabled) return@withLock
-                    displayTapLine("…", 55000L)
+                    displayTapLine("正在想…", 1800L, captureAiHistory = false)
                     val result = withContext(Dispatchers.IO) {
-                        TapNestAiEngine(localAiStore).reply(id, message)
+                        TapNestAiEngine(localAiStore).reply(id, message, origin)
                     }
                     if (petId == id && aiSummaryJob?.isActive != true) {
                         aiSummaryJob = sc.launch(Dispatchers.IO) {
@@ -189,12 +193,18 @@ class PetOverlayService : LifecycleService(), ViewModelStoreOwner, SavedStateReg
                         }
                     }
                     if (petId == id && screenOn) {
-                        // One bubble at a time: long replies are displayed in readable chunks.
-                        val parts = result.text.chunked(160)
-                        for (part in parts) {
-                            if (petId != id || !screenOn) break
-                            displayTapLine(part, 10000L)
-                            if (parts.size > 1) delay(10000L)
+                        // The full answer is already saved to the shared chat.
+                        // Queue speech bubbles instead of replacing the previous
+                        // one mid-read. Very long answers stay readable in the chat tab.
+                        val visible = result.text.take(900)
+                        val parts = visible.chunked(90)
+                        parts.forEach { part ->
+                            val dwell = (3200L + part.length * 44L).coerceAtMost(9000L)
+                            displayTapLine(part, dwell, captureAiHistory = false)
+                        }
+                        if (visible.length < result.text.length) {
+                            displayTapLine("后面还有～完整回复可以在日常聊天框看。", 5000L,
+                                captureAiHistory = false)
                         }
                         if (result.warning.isNotBlank()) {
                             Toast.makeText(this@PetOverlayService, result.warning, Toast.LENGTH_LONG).show()
@@ -203,7 +213,8 @@ class PetOverlayService : LifecycleService(), ViewModelStoreOwner, SavedStateReg
                 } catch (e: CancellationException) { throw e }
                 catch (e: Exception) {
                     if (petId == id && screenOn) {
-                        displayTapLine("API 请求失败，请检查网络、接口与模型设置", 6500L)
+                        displayTapLine("API 请求失败，请检查网络、接口与模型设置", 6500L,
+                            captureAiHistory = false)
                     }
                 }
             }
@@ -295,7 +306,7 @@ class PetOverlayService : LifecycleService(), ViewModelStoreOwner, SavedStateReg
                     updatePosition()
                     if (formId != null) {
                         touchLineIndex = 0
-                        speechJob?.cancel()
+                        clearSpeechQueue()
                         speechBubble?.dismiss()
                     }
                     if (!screenOn) anim.stop()
@@ -322,7 +333,7 @@ class PetOverlayService : LifecycleService(), ViewModelStoreOwner, SavedStateReg
             aiInputPanel?.dismiss()
             aiInputPanel = AiInputFloatingPanel(
                 this, wm, this, this, this,
-                onSend = { text -> sendAiMessage(id, text) },
+                onSend = { text -> sendAiMessage(id, text, origin = "chat") },
                 onInteraction = { openCompanionPanel() },
                 onClose = { aiInputPanel = null }
             ).also { it.show(wx, wy, anim.petWidth.value, anim.petHeight.value, safeBounds()) }
@@ -360,14 +371,62 @@ class PetOverlayService : LifecycleService(), ViewModelStoreOwner, SavedStateReg
         }
     }
 
-    private fun displayTapLine(line: String, durationMs: Long = 3200L) {
+    private fun clearSpeechQueue() {
         speechJob?.cancel()
-        val bubble = speechBubble ?: TapSpeechBubble(this, wm).also { speechBubble = it }
-        bubble.show(line)
-        bubble.follow(wx, wy + bounceOffset, anim.petWidth.value, anim.petHeight.value, safeBounds())
+        speechJob = null
+        bubbleQueue.clear()
+        speechBubble?.dismiss()
+    }
+
+    private fun displayTapLine(
+        line: String,
+        durationMs: Long = 3200L,
+        captureAiHistory: Boolean = true,
+        origin: String = "bubble"
+    ) {
+        val text = line.trim().take(8000)
+        if (text.isBlank()) return
+        val id = petId
+        // Ordinary app has no AI storage overhead when off beyond a cheap settings check.
+        // In AI mode fixed speech, reminders and scripted dialogue join the same local
+        // daily chat stream. API-generated answers are already persisted by the engine.
+        if (captureAiHistory && id != null) {
+            sc.launch {
+                aiMutex.withLock {
+                    if (petId != id) return@withLock
+                    withContext(Dispatchers.IO) {
+                        try {
+                            if (localAiStore.getSettings(id).enabled)
+                                localAiStore.appendTurn(id, "assistant", text, origin)
+                        } catch (e: CancellationException) { throw e }
+                        catch (e: Exception) { Log.w(TAG, "failed to save pet speech", e) }
+                    }
+                }
+            }
+        }
+        // Unbounded backlogs from rapid pokes make speech feel stuck.
+        // Keep a small FIFO: recent bubbles have priority when the user keeps tapping.
+        if (bubbleQueue.size >= 32) bubbleQueue.removeFirst()
+        bubbleQueue.addLast(PendingBubble(text.take(180), durationMs.coerceAtLeast(1500L)))
+        if (speechJob?.isActive == true) return
         speechJob = sc.launch {
-            delay(durationMs)
-            bubble.dismiss()
+            try {
+                while (bubbleQueue.isNotEmpty()) {
+                    val next = bubbleQueue.removeFirst()
+                    val bubble = speechBubble ?: TapSpeechBubble(this@PetOverlayService, wm)
+                        .also { speechBubble = it }
+                    bubble.show(next.text)
+                    bubble.follow(wx, wy + bounceOffset,
+                        anim.petWidth.value, anim.petHeight.value, safeBounds())
+                    delay(next.dwellMs)
+                    bubble.dismiss()
+                    if (bubbleQueue.isNotEmpty()) delay(bubbleGapMillis)
+                }
+            } finally {
+                speechBubble?.dismiss()
+                bubbleQueue.clear()
+                speechJob = null
+            }
         }
     }
 
@@ -591,7 +650,7 @@ class PetOverlayService : LifecycleService(), ViewModelStoreOwner, SavedStateReg
         removeOverlayView()
         if (::anim.isInitialized) anim.stop()
         auto?.stop()
-        speechJob?.cancel()
+        clearSpeechQueue()
         reminderJob?.cancel()
         aiTapJob?.cancel()
         aiAutoJob?.cancel()
@@ -671,7 +730,7 @@ class PetOverlayService : LifecycleService(), ViewModelStoreOwner, SavedStateReg
                 Log.w(TAG, "Failed to save previous pet position", e)
             }
         }
-        speechJob?.cancel()
+        clearSpeechQueue()
         reminderJob?.cancel()
         aiTapJob?.cancel()
         aiAutoJob?.cancel()
@@ -728,7 +787,7 @@ class PetOverlayService : LifecycleService(), ViewModelStoreOwner, SavedStateReg
                 if (screenOn) {
                     val due = withContext(Dispatchers.IO) { companionStore.due(id) }
                     for (note in due) {
-                        displayTapLine("⏰ " + note.message, 7500L)
+                        displayTapLine("⏰ " + note.message, 7500L, origin = "reminder")
                     }
                     val refreshed = companionStore.load(id)
                     anim.setAffection(com.deskpet.data.CompanionAffection.at(
@@ -769,7 +828,7 @@ class PetOverlayService : LifecycleService(), ViewModelStoreOwner, SavedStateReg
                     companionStore.load(id), System.currentTimeMillis()))
                 val aiEnabled = runCatching { localAiStore.getSettings(id).enabled }.getOrDefault(false)
                 if (!aiEnabled && (!info.tapBubbleEnabled || anim.tapDialogues(info.tapDialogues).isEmpty())) {
-                    speechJob?.cancel()
+                    clearSpeechQueue()
                     speechBubble?.dismiss()
                 }
                 if (abs(info.scale - savedScale) > 0.001f) {
@@ -791,7 +850,7 @@ class PetOverlayService : LifecycleService(), ViewModelStoreOwner, SavedStateReg
             // 系统静默拦截（有 SYSTEM_ALERT_WINDOW 的 App 才豁免），跳了也白跳。
             return false
         }
-        speechJob?.cancel()
+        clearSpeechQueue()
         speechBubble?.dismiss()
         removeOverlayView()
         cv = if (anim.isLive2DPet()) {

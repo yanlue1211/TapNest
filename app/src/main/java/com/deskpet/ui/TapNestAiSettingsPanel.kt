@@ -51,12 +51,25 @@ fun TapNestAiSettingsPanel(petId: String) {
     var memLimit by remember(petId) { mutableIntStateOf(20) }
     var chatInput by remember(petId) { mutableStateOf("") }
     var chatBusy by remember(petId) { mutableStateOf(false) }
+    var chatShowCount by remember(petId) { mutableIntStateOf(16) }
     var memoryBusy by remember(petId) { mutableStateOf(false) }
     var chatError by remember(petId) { mutableStateOf("") }
     val clock = remember { SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()) }
 
     fun refresh() { state = store.getMemory(petId) }
     fun notify(text: String) = Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
+
+    // Keep the daily chat list in sync with floating pet speech, even while this page is open.
+    // No network polling; the data is solely on this device.
+    LaunchedEffect(petId, tab) {
+        if (tab != 0) return@LaunchedEffect
+        while (true) {
+            delay(2000L)
+            try { state = withContext(Dispatchers.IO) { store.getMemory(petId) } }
+            catch (e: CancellationException) { throw e }
+            catch (_: Exception) { /* Existing on-screen chat remains visible. */ }
+        }
+    }
 
     // Save drafts locally so switching away from this panel doesn't silently drop text.
     LaunchedEffect(petId, settings) {
@@ -161,18 +174,26 @@ fun TapNestAiSettingsPanel(petId: String) {
 
     when (tab) {
         0 -> {
-            NestSection("💬 日常聊天框", "在这里正常聊天，和桌面双击的小输入框共用同一段聊天记录与记忆。")
+            NestSection("💬 日常聊天框", "在这里正常聊天；桌面双击、戳动、定时发言、互动等产生的桌宠气泡也会同步记录在这里（AI 模式开启期间）。")
             OutlinedButton(onClick = { refresh() }) { Text("刷新聊天记录") }
             if (state.turns.isEmpty()) {
                 Text("还没有聊天，先在右侧「API 与互动」设置接口，再来打招呼吧。",
                     style = MaterialTheme.typography.bodySmall)
             }
-            state.turns.takeLast(40).forEach { turn ->
+            if (state.turns.size > chatShowCount)
+                OutlinedButton(onClick = { chatShowCount += 16 }) {
+                    Text("查看更早的 16 条聊天")
+                }
+            state.turns.takeLast(chatShowCount).forEach { turn ->
                 ElevatedCard(Modifier.fillMaxWidth()) {
                     Column(Modifier.fillMaxWidth().padding(10.dp)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(if (turn.role == "user") "我" else "桌宠",
-                                fontWeight = FontWeight.SemiBold)
+                            Text(when {
+                                turn.origin == "event" -> "🐾 互动 / 桌宠自主发言"
+                                turn.origin == "reminder" -> "⏰ 提醒"
+                                turn.role == "user" -> "我"
+                                else -> "桌宠"
+                            }, fontWeight = FontWeight.SemiBold)
                             if (settings.showHistoryTimestamps)
                                 Text(clock.format(Date(turn.atMillis)),
                                     style = MaterialTheme.typography.labelSmall)
