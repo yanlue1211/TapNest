@@ -31,6 +31,17 @@ data class AiMemoryOptions(
 )
 
 @Serializable
+data class AiWorldBookEntry(
+    val id: String = UUID.randomUUID().toString(),
+    val title: String = "",
+    val content: String = "",
+    val enabled: Boolean = true,
+    /** Keyword activation examines only the current user input. */
+    val keywordOnly: Boolean = false,
+    val keywords: String = ""
+)
+
+@Serializable
 data class TapNestAiSettings(
     val enabled: Boolean = false,
     val tapChat: Boolean = true,
@@ -39,7 +50,15 @@ data class TapNestAiSettings(
     val interactionChat: Boolean = true,
     /** Zero disables automatic speech. */
     val autoSpeakMinutes: Int = 0,
+    // Previous "character/voice" field is preserved for existing users.
     val personality: String = "",
+    val charProfile: String = "",
+    val userProfile: String = "",
+    val worldSetting: String = "",
+    val worldBooks: List<AiWorldBookEntry> = emptyList(),
+    val systemPrompt: String = DEFAULT_PET_SYSTEM_PROMPT,
+    val showHistoryTimestamps: Boolean = true,
+    val timeAwareness: Boolean = true,
     val chat: AiEndpoint = AiEndpoint(),
     /** Empty endpoint means use chat API; non-empty incomplete endpoint is an error. */
     val summary: AiEndpoint = AiEndpoint(),
@@ -112,6 +131,18 @@ class TapNestAiStore(context: Context) {
             minTaps = value.minTaps.coerceIn(1, 20),
             autoSpeakMinutes = value.autoSpeakMinutes.coerceIn(0, 1440),
             personality = value.personality.take(6000),
+            charProfile = value.charProfile.take(6000),
+            userProfile = value.userProfile.take(6000),
+            worldSetting = value.worldSetting.take(8000),
+            systemPrompt = value.systemPrompt.take(6000),
+            worldBooks = value.worldBooks.take(40).map { book ->
+                book.copy(
+                    id = book.id.take(100),
+                    title = book.title.take(80),
+                    content = book.content.take(6000),
+                    keywords = book.keywords.take(500)
+                )
+            },
             memory = value.memory.copy(
                 summarizeEvery = value.memory.summarizeEvery.coerceIn(2, 200),
                 keepRecent = value.memory.keepRecent.coerceIn(0, 200),
@@ -152,6 +183,36 @@ class TapNestAiStore(context: Context) {
             turns = state.turns.filter { it.sequence > throughSequence || it.sequence in retain }
         )
         write(memoryFile(id), json.encodeToString(updated))
+    }
+
+    /** Manual memory edits are lossless; edited text invalidates stale semantic vectors. */
+    @Synchronized fun addMemory(id: String, text: String): TapNestMemory {
+        val content = text.trim().take(3000)
+        require(content.isNotBlank()) { "记忆内容不能为空" }
+        val state = getMemory(id)
+        val fresh = TapNestMemory(text = content)
+        write(memoryFile(id), json.encodeToString(state.copy(memories = state.memories + fresh)))
+        return fresh
+    }
+
+    @Synchronized fun editMemory(id: String, memoryId: String, text: String): TapNestMemory {
+        val content = text.trim().take(3000)
+        require(content.isNotBlank()) { "记忆内容不能为空" }
+        val state = getMemory(id)
+        require(state.memories.any { it.id == memoryId }) { "这条记忆不存在" }
+        val updated = state.memories.map {
+            if (it.id == memoryId) it.copy(text = content, atMillis = System.currentTimeMillis(),
+                vector = emptyList()) else it
+        }
+        write(memoryFile(id), json.encodeToString(state.copy(memories = updated)))
+        return updated.first { it.id == memoryId }
+    }
+
+    @Synchronized fun deleteMemory(id: String, memoryId: String) {
+        val state = getMemory(id)
+        write(memoryFile(id), json.encodeToString(
+            state.copy(memories = state.memories.filterNot { it.id == memoryId })
+        ))
     }
 
     @Synchronized fun setMemoryVector(id: String, memoryId: String, vector: List<Float>) {
