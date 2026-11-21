@@ -28,14 +28,14 @@ internal class TapSpeechBubble(
     private fun px(dp: Float) = (dp * density).toInt()
 
     fun show(message: String) {
-        val safe = message.trim().take(60)
+        val safe = message.trim().take(180)
         if (safe.isEmpty()) { dismiss(); return }
         val bubble = view ?: TextView(context).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             setTextColor(Color.rgb(53, 75, 64))
             setLineSpacing(px(2f).toFloat(), 1f)
             setPadding(px(12f), px(9f), px(12f), px(9f))
-            maxLines = 3
+            maxLines = 6
             ellipsize = android.text.TextUtils.TruncateAt.END
             gravity = Gravity.CENTER
             background = GradientDrawable().apply {
