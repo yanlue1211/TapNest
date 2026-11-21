@@ -21,7 +21,7 @@ internal class TapNestAiEngine(private val store: TapNestAiStore) {
         val memoryBeforeReply = store.getMemory(petId)
         val options = settings.memory
         var warning = ""
-        val vector = if (options.vectorRecall > 0 && settings.embedding.configured()) {
+        val vector = if (memoryBeforeReply.memories.isNotEmpty() && options.vectorRecall > 0 && settings.embedding.configured()) {
             try { TapNestAiHttp.embed(settings.embedding, message) }
             catch (e: Exception) {
                 warning = "硅基流动向量召回暂不可用，已使用最近记忆"
@@ -88,9 +88,13 @@ internal class TapNestAiEngine(private val store: TapNestAiStore) {
         store.completeSummary(id, eligible.last().sequence, summary)
         val fresh = store.getMemory(id).memories.lastOrNull { it.id !in before } ?: return
         if (settings.embedding.configured()) {
-            // Keep the new summary even if this optional embedding request fails.
-            val vector = TapNestAiHttp.embed(settings.embedding, fresh.text)
-            store.setMemoryVector(id, fresh.id, vector)
+            // The text memory is already committed; a vector failure must not
+            // be misreported as a failed summary or cause duplicate summaries.
+            try {
+                val vector = TapNestAiHttp.embed(settings.embedding, fresh.text)
+                store.setMemoryVector(id, fresh.id, vector)
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (_: Exception) { /* Memory remains usable through recent recall. */ }
         }
     }
 }
