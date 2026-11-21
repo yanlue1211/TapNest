@@ -10,14 +10,14 @@ package com.deskpet.data
 internal class TapNestAiEngine(private val store: TapNestAiStore) {
     data class Answer(val text: String, val warning: String = "")
 
-    suspend fun reply(petId: String, input: String): Answer {
+    suspend fun reply(petId: String, input: String, origin: String = "chat"): Answer {
         val settings = store.getSettings(petId)
         require(settings.enabled) { "此角色尚未开启 API 对话" }
         require(settings.chat.configured()) { "请在伙伴小屋填写对话 API" }
         val message = input.trim().take(8000)
         require(message.isNotEmpty()) { "消息为空" }
         // Save user's actual input even if the network fails, so it isn't lost.
-        store.appendTurn(petId, "user", message)
+        store.appendTurn(petId, "user", message, origin)
         val memoryBeforeReply = store.getMemory(petId)
         val options = settings.memory
         var warning = ""
@@ -35,22 +35,16 @@ internal class TapNestAiEngine(private val store: TapNestAiStore) {
         val memoryText = notes.joinToString("\n") { note ->
             "- [${java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ROOT).format(java.util.Date(note.atMillis))}] ${note.text}"
         }.ifBlank { "暂无已整理的长期记忆" }
-        val instruction = """
-            你是用户在手机桌面上的自定义角色，以自然、口语化的中文对话。
-            本次回答会显示在桌宠的短气泡里，尽量简洁。没有明确的屏幕/环境信息时，不要假装看到了屏幕或用户行为。
-            不要把猜测当成用户的内心事实，不要替用户下结论。互动事件由用户主动触发。
-            ${settings.personality.ifBlank { "保持友善、自然的角色语气。" }}
-
-            【已保存的长期记忆（最近 ${options.latestMemories} 条 + 语义召回至多 ${options.vectorRecall} 条；有重合时去重）】
-            $memoryText
-        """.trimIndent()
-        // Bound model context without deleting the user's stored raw history.
+        // The user-owned identity, world book and time layers exist only in AI mode.
+        val instruction = TapNestAiPrompt.build(settings, notes, message)
         var contextChars = 0
-        val raw = memoryBeforeReply.turns.takeLast(options.keepRecent.coerceIn(1, 80))
+        val history = memoryBeforeReply.turns
+            .takeLast(options.keepRecent.coerceIn(1, 80))
             .asReversed().takeWhile {
                 contextChars += it.content.length
                 contextChars <= 24_000
-            }.asReversed().map { it.role to it.content }
+            }.asReversed()
+        val raw = TapNestAiPrompt.history(settings, history)
         val answer = TapNestAiHttp.chat(settings.chat, instruction, raw)
         store.appendTurn(petId, "assistant", answer)
         // Return immediately. Summarization is scheduled independently by the overlay
@@ -86,7 +80,7 @@ internal class TapNestAiEngine(private val store: TapNestAiStore) {
             remainingChars -= estimate
         }
         if (batch.isEmpty()) return
-        val text = batch.joinToString("\n") { "${it.role} @ ${it.atMillis}: ${it.content}" }
+        val text = batch.joinToString("\n") { "${it.role} [${it.origin}] @ ${it.atMillis}: ${it.content}" }
         val summary = TapNestAiHttp.chat(
             summaryApi,
             """
@@ -105,7 +99,7 @@ internal class TapNestAiEngine(private val store: TapNestAiStore) {
             // be misreported as a failed summary or cause duplicate summaries.
             try {
                 val vector = TapNestAiHttp.embed(settings.embedding, fresh.text)
-                store.setMemoryVector(id, fresh.id, vector)
+                store.setMemoryVector(id, fresh.id, vector, fresh.text)
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (_: Exception) { /* Memory remains usable through recent recall. */ }
         }
