@@ -92,6 +92,45 @@ class TapNestAiMemoryTest {
         } finally { store.delete(id) }
     }
 
+
+    @Test fun oneAiGenerationStoresMultipleMessagesAtomicallyWithoutJsonEnvelope() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val store = TapNestAiStore(context)
+        val id = "aibubbles_" + UUID.randomUUID().toString().replace("-", "")
+        try {
+            store.appendTurn(id, "user", "来聊天")
+            val reply = TapNestAiBubbleFormat.parse(
+                """{"messages":["来啦。","今天过得怎么样？","我正准备出门。"]}"""
+            )
+            store.appendTurns(id, "assistant", reply.messageLines)
+            val state = store.getMemory(id)
+            assertEquals(listOf(1L, 2L, 3L, 4L), state.turns.map { it.sequence })
+            assertEquals(listOf("user", "assistant", "assistant", "assistant"),
+                state.turns.map { it.role })
+            assertEquals(listOf("来聊天", "来啦。", "今天过得怎么样？", "我正准备出门。"),
+                state.turns.map { it.content })
+            assertEquals(5L, state.nextSequence)
+            assertTrue(state.turns.none { it.content.contains("messages") })
+            store.completeSummary(id, 4L, "桌宠介绍了一下自己的计划", keepRecentOverride = 2)
+            assertEquals(listOf(3L, 4L), store.getMemory(id).turns.map { it.sequence })
+            store.appendTurn(id, "user", "路上小心")
+            assertEquals(5L, store.getMemory(id).turns.last().sequence)
+        } finally { store.delete(id) }
+    }
+
+    @Test fun invalidAiBatchCannotPartiallyCommit() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val store = TapNestAiStore(context)
+        val id = "aibubbles_" + UUID.randomUUID().toString().replace("-", "")
+        try {
+            store.appendTurn(id, "user", "第一句")
+            val before = store.getMemory(id)
+            runCatching { store.appendTurns(id, "assistant", listOf("你好", "  ")) }
+                .onSuccess { fail("Blank second bubble must reject the whole batch") }
+            assertEquals(before, store.getMemory(id))
+        } finally { store.delete(id) }
+    }
+
     @Test fun settingsStayPerPetAndSecretsDoNotLeakIntoMemories() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val store = TapNestAiStore(context)

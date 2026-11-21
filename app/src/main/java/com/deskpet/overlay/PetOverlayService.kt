@@ -56,12 +56,9 @@ class PetOverlayService : LifecycleService(), ViewModelStoreOwner, SavedStateReg
     private var auto: AutonomousBehavior? = null
     private var speechBubble: TapSpeechBubble? = null
     private var speechJob: Job? = null
-    private data class PendingBubble(val text: String, val dwellMs: Long)
-    private val bubbleQueue = ArrayDeque<PendingBubble>()
     private var bubbleGeneration = 0L
-    private var queuedSpeechPlaying = false
-    // Pauses only between multi-part AI reply bubbles; single presets overwrite immediately.
-    private val aiSegmentGapMillis = 1500L
+    /** A completed AI reply is being played as one UNINTERRUPTIBLE message group. */
+    private var aiSpeechPlaying = false
     private lateinit var companionStore: com.deskpet.data.CompanionStore
     private var reminderJob: Job? = null
     private var floatingPanel: CompanionFloatingPanel? = null
@@ -178,6 +175,51 @@ class PetOverlayService : LifecycleService(), ViewModelStoreOwner, SavedStateReg
             anim.petWidth.value, anim.petHeight.value, safeBounds())
     }
 
+    /**
+     * A single AI turn may contain multiple ordered short speech messages.
+     * Hold the normal AI mutex for the WHOLE playback so that a new tap burst
+     * can count while this turn speaks, but never interleave its next answer.
+     * Only truly separate AI bubbles get a one-second blank gap.
+     */
+    private suspend fun playAiReply(
+        id: String,
+        requestGeneration: Long,
+        messages: List<String>
+    ) {
+        if (messages.isEmpty() || petId != id || requestGeneration != aiRequestGeneration || !screenOn) return
+        bubbleGeneration++
+        val speechGeneration = bubbleGeneration
+        speechJob?.cancel()
+        speechJob = null
+        aiSpeechPlaying = true
+        updateAiThinking(false)
+        try {
+            for ((index, text) in messages.withIndex()) {
+                if (petId != id || requestGeneration != aiRequestGeneration ||
+                    bubbleGeneration != speechGeneration || !screenOn) break
+                val bubble = speechBubble ?: TapSpeechBubble(this, wm).also { speechBubble = it }
+                bubble.show(text)
+                bubble.follow(wx, wy + bounceOffset,
+                    anim.petWidth.value, anim.petHeight.value, safeBounds())
+                delay(com.deskpet.data.TapNestSpeechTiming.dwellMs(text))
+                if (bubbleGeneration != speechGeneration) break
+                bubble.dismissSpeech()
+                if (index < messages.lastIndex) {
+                    delay(com.deskpet.data.TapNestSpeechTiming.BETWEEN_AI_MESSAGES_MS)
+                }
+            }
+        } finally {
+            if (petId == id && requestGeneration == aiRequestGeneration &&
+                bubbleGeneration == speechGeneration) {
+                speechBubble?.dismissSpeech()
+                aiSpeechPlaying = false
+                // Another closed tap burst may have queued while speaking.
+                // Show thinking only now, never during its previous speech.
+                if (activeAiRequests > 1 && screenOn) updateAiThinking(true)
+            }
+        }
+    }
+
     /** Requests are serialized; a new closed tap burst queues behind any in-flight call. */
     private fun sendAiMessage(id: String, message: String, origin: String = "event") {
         if (petId != id) return
@@ -192,7 +234,7 @@ class PetOverlayService : LifecycleService(), ViewModelStoreOwner, SavedStateReg
                         val settings = withContext(Dispatchers.IO) { localAiStore.getSettings(id) }
                         if (!settings.enabled) return@withLock
                         val result = withContext(Dispatchers.IO) {
-                            TapNestAiEngine(localAiStore).reply(id, message, origin)
+                            TapNestAiEngine(localAiStore).reply(id, message, origin, bubbleFormat = true)
                         }
                         if (petId == id && aiSummaryJob?.isActive != true) {
                             aiSummaryJob = sc.launch(Dispatchers.IO) {
@@ -211,19 +253,10 @@ class PetOverlayService : LifecycleService(), ViewModelStoreOwner, SavedStateReg
                             }
                         }
                         if (petId == id && generation == aiRequestGeneration && screenOn) {
-                            val visible = result.text.take(900)
-                            val parts = visible.chunked(90)
-                            val hasMore = visible.length < result.text.length
-                            val multiPart = parts.size > 1 || hasMore
-                            parts.forEach { part ->
-                                val dwell = (3200L + part.length * 44L).coerceAtMost(9000L)
-                                displayTapLine(part, dwell, captureAiHistory = false,
-                                    queued = multiPart)
-                            }
-                            if (hasMore) {
-                                displayTapLine("后面还有～完整回复可以在日常聊天框看。", 5000L,
-                                    captureAiHistory = false, queued = true)
-                            }
+                            // Structured messages come from a single model response:
+                            // short, one bubble each, exactly 1s between messages.
+                            // No new paid calls or secondary generation for splitting.
+                            playAiReply(id, generation, result.bubbles)
                             if (result.warning.isNotBlank()) {
                                 Toast.makeText(this@PetOverlayService, result.warning, Toast.LENGTH_LONG).show()
                             }
@@ -282,7 +315,9 @@ class PetOverlayService : LifecycleService(), ViewModelStoreOwner, SavedStateReg
         }
         auto?.onUserTouch()
         val pet = currentPet
-        if (pet != null && pet.tapBubbleEnabled) {
+        if (pet != null && pet.tapBubbleEnabled && !aiSpeechPlaying) {
+            // While the model is actually delivering its own messages, taps
+            // still animate/count below but NEVER replace/interleave its bubbles.
             val lines = anim.tapDialogues(pet.tapDialogues)
             val line = TapDialogue.at(lines, touchLineIndex)
             if (line != null) {
@@ -418,18 +453,17 @@ class PetOverlayService : LifecycleService(), ViewModelStoreOwner, SavedStateReg
         bubbleGeneration++
         speechJob?.cancel()
         speechJob = null
-        queuedSpeechPlaying = false
-        bubbleQueue.clear()
+        aiSpeechPlaying = false
         speechBubble?.dismissSpeech()
         speechBubble?.setThinking(false)
     }
 
+    /** Fixed user-configured speech: immediate replacement, NO inter-message gap. */
     private fun displayTapLine(
         line: String,
         durationMs: Long = 3200L,
         captureAiHistory: Boolean = true,
-        origin: String = "bubble",
-        queued: Boolean = false
+        origin: String = "bubble"
     ) {
         val text = line.trim().take(8000)
         if (text.isBlank()) return
@@ -448,55 +482,23 @@ class PetOverlayService : LifecycleService(), ViewModelStoreOwner, SavedStateReg
                 }
             }
         }
-        if (!queued || !queuedSpeechPlaying) {
-            // Fixed tap speech interrupts old speech immediately. New AI text
-            // also begins immediately; only subsequent AI chunks queue.
-            bubbleGeneration++
-            speechJob?.cancel()
-            speechJob = null
-            bubbleQueue.clear()
-            queuedSpeechPlaying = false
-        }
+        // Model speech has priority over any preset/reminder bubble. A tap is
+        // handled separately in onTap() so it still animates and counts.
+        if (aiSpeechPlaying) return
+        bubbleGeneration++
+        speechJob?.cancel()
+        speechJob = null
         val generation = bubbleGeneration
-        if (!queued) {
-            val bubble = speechBubble ?: TapSpeechBubble(this, wm).also { speechBubble = it }
-            bubble.show(text.take(180))
-            bubble.follow(wx, wy + bounceOffset,
-                anim.petWidth.value, anim.petHeight.value, safeBounds())
-            speechJob = sc.launch {
-                try {
-                    delay(durationMs.coerceAtLeast(500L))
-                } finally {
-                    if (generation == bubbleGeneration) {
-                        bubble.dismissSpeech()
-                        speechJob = null
-                    }
-                }
-            }
-            return
-        }
-        if (bubbleQueue.size >= 32) bubbleQueue.removeFirst()
-        bubbleQueue.addLast(PendingBubble(text.take(180), durationMs.coerceAtLeast(1500L)))
-        if (queuedSpeechPlaying && speechJob?.isActive == true) return
-        queuedSpeechPlaying = true
+        val bubble = speechBubble ?: TapSpeechBubble(this, wm).also { speechBubble = it }
+        bubble.show(text.take(180))
+        bubble.follow(wx, wy + bounceOffset,
+            anim.petWidth.value, anim.petHeight.value, safeBounds())
         speechJob = sc.launch {
             try {
-                while (bubbleQueue.isNotEmpty() && generation == bubbleGeneration) {
-                    val next = bubbleQueue.removeFirst()
-                    val bubble = speechBubble ?: TapSpeechBubble(this@PetOverlayService, wm)
-                        .also { speechBubble = it }
-                    bubble.show(next.text)
-                    bubble.follow(wx, wy + bounceOffset,
-                        anim.petWidth.value, anim.petHeight.value, safeBounds())
-                    delay(next.dwellMs)
-                    bubble.dismissSpeech()
-                    if (bubbleQueue.isNotEmpty()) delay(aiSegmentGapMillis)
-                }
+                delay(durationMs.coerceAtLeast(500L))
             } finally {
                 if (generation == bubbleGeneration) {
-                    speechBubble?.dismissSpeech()
-                    bubbleQueue.clear()
-                    queuedSpeechPlaying = false
+                    bubble.dismissSpeech()
                     speechJob = null
                 }
             }

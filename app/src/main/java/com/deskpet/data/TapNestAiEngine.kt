@@ -8,7 +8,12 @@ package com.deskpet.data
  * more expensive fallback. The memory vectorizer is SiliconFlow-compatible.
  */
 internal class TapNestAiEngine(private val store: TapNestAiStore) {
-    data class Answer(val text: String, val warning: String = "")
+    data class Answer(
+        val text: String,
+        val warning: String = "",
+        /** Only filled for ordinary APK floating bubbles; never leak JSON to chat history. */
+        val bubbles: List<String> = emptyList()
+    )
     data class ManualSummaryResult(val batches: Int, val lastSummarizedSequence: Long)
 
     companion object {
@@ -16,7 +21,12 @@ internal class TapNestAiEngine(private val store: TapNestAiStore) {
         private val summaryMutex = kotlinx.coroutines.sync.Mutex()
     }
 
-    suspend fun reply(petId: String, input: String, origin: String = "chat"): Answer {
+    suspend fun reply(
+        petId: String,
+        input: String,
+        origin: String = "chat",
+        bubbleFormat: Boolean = false
+    ): Answer {
         val settings = store.getSettings(petId)
         require(settings.enabled) { "此角色尚未开启 API 对话" }
         require(settings.chat.configured()) { "请在伙伴小屋填写对话 API" }
@@ -42,7 +52,8 @@ internal class TapNestAiEngine(private val store: TapNestAiStore) {
             "- [${java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ROOT).format(java.util.Date(note.atMillis))}] ${note.text}"
         }.ifBlank { "暂无已整理的长期记忆" }
         // The user-owned identity, world book and time layers exist only in AI mode.
-        val instruction = TapNestAiPrompt.build(settings, notes, message)
+        val instruction = TapNestAiPrompt.build(settings, notes, message) +
+            if (bubbleFormat) "\n\n" + TapNestAiBubbleFormat.systemInstruction else ""
         var contextChars = 0
         val history = memoryBeforeReply.turns
             .takeLast(options.keepRecent.coerceIn(1, 80))
@@ -51,11 +62,21 @@ internal class TapNestAiEngine(private val store: TapNestAiStore) {
                 contextChars <= 24_000
             }.asReversed()
         val raw = TapNestAiPrompt.history(settings, history)
-        val answer = TapNestAiHttp.chat(settings.chat, instruction, raw)
-        store.appendTurn(petId, "assistant", answer)
-        // Return immediately. Summarization is scheduled independently by the overlay
-        // after this reply has been saved, without delaying the visible speech bubble.
-        return Answer(answer, warning)
+        val rawAnswer = TapNestAiHttp.chat(settings.chat, instruction, raw)
+        val bubbleReply = if (bubbleFormat) TapNestAiBubbleFormat.parse(rawAnswer) else null
+        val answer = bubbleReply?.historyText ?: rawAnswer
+        if (bubbleFormat && bubbleReply != null) {
+            // All messages from ONE paid generation are saved together in one
+            // atomic file replacement. The daily chat shows true separate bubbles
+            // without ever showing the JSON envelope or splitting the model turn
+            // into additional API calls.
+            store.appendTurns(petId, "assistant", bubbleReply.messageLines)
+        } else {
+            store.appendTurn(petId, "assistant", answer)
+        }
+        // Text history is the readable speech, never the JSON envelope. The UI
+        // continues to show its own conventional natural-language text replies.
+        return Answer(answer, warning, bubbleReply?.bubbles ?: emptyList())
     }
 
     suspend fun summarizeIfNeeded(id: String) {

@@ -161,16 +161,36 @@ class TapNestAiStore(context: Context) {
     }
 
     @Synchronized fun appendTurn(id: String, role: String, text: String, origin: String = "chat") {
+        appendTurns(id, role, listOf(text), origin)
+    }
+
+    /**
+     * An AI reply may consist of several SHORT messages from one API call.
+     * Commit them atomically, preserving one visible chat bubble per message.
+     * This does not modify any previously stored conversations or memory.
+     */
+    @Synchronized fun appendTurns(
+        id: String, role: String, texts: List<String>, origin: String = "chat"
+    ) {
         require(role == "user" || role == "assistant")
         require(origin in setOf("chat", "event", "bubble", "reminder"))
+        require(texts.isNotEmpty() && texts.size <= 100 && texts.all { it.isNotBlank() }) {
+            "聊天消息列表不完整"
+        }
         val state = getMemory(id)
-        require(text.isNotBlank())
-        val updated = state.copy(
-            nextSequence = state.nextSequence + 1,
-            turns = state.turns + TapNestChatTurn(
-                sequence = state.nextSequence, role = role, content = text.take(8000),
-                atMillis = System.currentTimeMillis(), origin = origin
+        val now = System.currentTimeMillis()
+        val fresh = texts.mapIndexed { index, text ->
+            TapNestChatTurn(
+                sequence = state.nextSequence + index,
+                role = role,
+                content = text.take(8000),
+                atMillis = now,
+                origin = origin
             )
+        }
+        val updated = state.copy(
+            nextSequence = state.nextSequence + fresh.size,
+            turns = state.turns + fresh
         )
         write(memoryFile(id), json.encodeToString(updated))
     }
