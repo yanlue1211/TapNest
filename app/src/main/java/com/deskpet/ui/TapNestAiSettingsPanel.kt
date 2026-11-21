@@ -45,10 +45,6 @@ fun TapNestAiSettingsPanel(petId: String) {
             }
         }
     }
-    fun numeric(value: String, fallback: Int, range: IntRange): Int {
-        return (value.toIntOrNull() ?: fallback).coerceIn(range.first, range.last)
-    }
-
     NestSection("💬 独立 API 对话", "普通版专用。每只桌宠的设置、历史和记忆互不混用。默认关闭，不会自动扣费。")
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text("开启 AI 聊天", modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
@@ -167,13 +163,17 @@ private fun AiSwitch(label: String, value: Boolean, onChange: (Boolean) -> Unit)
 
 @Composable
 private fun AiNumber(label: String, value: Int, range: IntRange, onChange: (Int) -> Unit) {
+    var draft by remember { mutableStateOf(value.toString()) }
     OutlinedTextField(
-        value = value.toString(),
-        onValueChange = {
-            val number = it.toIntOrNull()
-            if (number != null) onChange(number.coerceIn(range.first, range.last))
+        value = draft,
+        onValueChange = { incoming ->
+            draft = incoming.filter { it.isDigit() }.take(5)
+            draft.toIntOrNull()?.let { onChange(it.coerceIn(range.first, range.last)) }
         },
         modifier = Modifier.fillMaxWidth(), singleLine = true,
+        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+            keyboardType = androidx.compose.ui.text.input.KeyboardType.Number
+        ),
         label = { Text(label) }
     )
 }
