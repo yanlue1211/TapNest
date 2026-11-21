@@ -153,6 +153,7 @@ fun CompanionScreen(pet: PetInfo, onBack: () -> Unit) {
                 horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 FilterChip(selected = tab == 0, onClick = { tab = 0 }, label = { Text("🍪 互动") })
                 FilterChip(selected = tab == 1, onClick = { tab = 1 }, label = { Text("⏰ 备忘录") })
+                FilterChip(selected = tab == 2, onClick = { tab = 2 }, label = { Text("🧠 API 和记忆") })
             }
             if (tab == 0) {
                 NestSection("选择互动", "点击道具，和小伙伴一起玩")
@@ -310,7 +311,7 @@ fun CompanionScreen(pet: PetInfo, onBack: () -> Unit) {
                 }, enabled = itemName.isNotBlank() && profile.items.size < 80) {
                     Text("添加到${when(action) { CompanionAction.FEED -> "喂食"; CompanionAction.BATH -> "洗澡"; CompanionAction.PLAY -> "玩耍" }}")
                 }
-            } else {
+            } else if (tab == 1) {
                 NestSection("定时备忘录", "把想起的小事写在这里")
                 Text("悬浮伙伴正在运行时，到点自动弹出提醒气泡。未运行期间错过的提醒，会在下次启动悬浮伙伴时显示。",
                     style = MaterialTheme.typography.bodySmall)
@@ -341,6 +342,8 @@ fun CompanionScreen(pet: PetInfo, onBack: () -> Unit) {
                     }
                     HorizontalDivider()
                 }
+            } else {
+                TapNestAiSettingsPanel(pet.id)
             }
             Spacer(Modifier.height(18.dp))
         }
