@@ -54,22 +54,14 @@ fun TapNestAiSettingsPanel(petId: String) {
     var chatShowCount by remember(petId) { mutableIntStateOf(16) }
     var memoryBusy by remember(petId) { mutableStateOf(false) }
     var chatError by remember(petId) { mutableStateOf("") }
+    var manualKeepRecent by remember(petId) { mutableIntStateOf(settings.memory.keepRecent) }
+    var manualSummarizing by remember(petId) { mutableStateOf(false) }
+    var manualConfirm by remember(petId) { mutableStateOf(false) }
+    var manualProgress by remember(petId) { mutableStateOf("") }
     val clock = remember { SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()) }
 
     fun refresh() { state = store.getMemory(petId) }
     fun notify(text: String) = Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
-
-    // Keep the daily chat list in sync with floating pet speech, even while this page is open.
-    // No network polling; the data is solely on this device.
-    LaunchedEffect(petId, tab) {
-        if (tab != 0) return@LaunchedEffect
-        while (true) {
-            delay(2000L)
-            try { state = withContext(Dispatchers.IO) { store.getMemory(petId) } }
-            catch (e: CancellationException) { throw e }
-            catch (_: Exception) { /* Existing on-screen chat remains visible. */ }
-        }
-    }
 
     // Save drafts locally so switching away from this panel doesn't silently drop text.
     LaunchedEffect(petId, settings) {
@@ -174,96 +166,7 @@ fun TapNestAiSettingsPanel(petId: String) {
 
     when (tab) {
         0 -> {
-            NestSection("💬 日常聊天框", "在这里正常聊天；桌面双击、戳动、定时发言、互动等产生的桌宠气泡也会同步记录在这里（AI 模式开启期间）。")
-            OutlinedButton(onClick = { refresh() }) { Text("刷新聊天记录") }
-            if (state.turns.isEmpty()) {
-                Text("还没有聊天，先在右侧「API 与互动」设置接口，再来打招呼吧。",
-                    style = MaterialTheme.typography.bodySmall)
-            }
-            if (state.turns.size > chatShowCount)
-                OutlinedButton(onClick = { chatShowCount += 16 }) {
-                    Text("查看更早的 16 条聊天")
-                }
-            state.turns.takeLast(chatShowCount).forEach { turn ->
-                ElevatedCard(Modifier.fillMaxWidth()) {
-                    Column(Modifier.fillMaxWidth().padding(10.dp)) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(when {
-                                turn.origin == "event" -> "🐾 互动 / 桌宠自主发言"
-                                turn.origin == "reminder" -> "⏰ 提醒"
-                                turn.role == "user" -> "我"
-                                else -> "桌宠"
-                            }, fontWeight = FontWeight.SemiBold)
-                            if (settings.showHistoryTimestamps)
-                                Text(clock.format(Date(turn.atMillis)),
-                                    style = MaterialTheme.typography.labelSmall)
-                        }
-                        // Internal trigger prompts aren't literal messages from the user.
-                        // Surface friendly event labels; save original event text for model context.
-                        val visibleText = if (turn.origin == "event") when {
-                            turn.content.startsWith("现在可以自然地和用户主动") ->
-                                "桌宠主动找你聊天"
-                            turn.content.contains("连续戳了你") ->
-                                Regex("连续戳了你\\s*(\\d+)").find(turn.content)
-                                    ?.groupValues?.getOrNull(1)
-                                    ?.let { "你连续戳了桌宠 ${it} 下" } ?: "你戳了戳桌宠"
-                            turn.content.contains("FEED") -> "你和桌宠进行了喂食互动"
-                            turn.content.contains("BATH") -> "你和桌宠进行了洗澡互动"
-                            turn.content.contains("PLAY") -> "你和桌宠进行了玩耍互动"
-                            else -> "你和桌宠进行了一次互动"
-                        } else turn.content
-                        Text(visibleText.take(4000), style = MaterialTheme.typography.bodyMedium)
-                    }
-                }
-            }
-            Text("这里显示最近保留的原始聊天；更早的内容在总结成功后归入长期记忆。",
-                style = MaterialTheme.typography.bodySmall)
-            OutlinedTextField(
-                value = chatInput, onValueChange = { chatInput = it.take(3000) },
-                label = { Text("跟小桌宠说点什么…") },
-                modifier = Modifier.fillMaxWidth(), minLines = 2, maxLines = 6
-            )
-            if (chatError.isNotBlank())
-                Text(chatError, color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodySmall)
-            Button(
-                modifier = Modifier.fillMaxWidth(),
-                enabled = !chatBusy && chatInput.isNotBlank() && settings.chat.configured(),
-                onClick = {
-                    val input = chatInput.trim()
-                    if (input.isEmpty()) return@Button
-                    val snapshot = settings
-                    chatBusy = true
-                    chatError = ""
-                    chatInput = ""
-                    scope.launch {
-                        try {
-                            val answer = withContext(Dispatchers.IO) {
-                                store.saveSettings(petId, snapshot)
-                                TapNestAiEngine(store).reply(petId, input)
-                            }
-                            refresh()
-                            if (answer.warning.isNotBlank()) notify(answer.warning)
-                            // The summary never delays the visible answer.
-                            scope.launch(Dispatchers.IO) {
-                                try { TapNestAiEngine(store).summarizeIfNeeded(petId) }
-                                catch (e: CancellationException) { throw e }
-                                catch (_: Exception) { /* Raw turns remain stored. */ }
-                                withContext(Dispatchers.Main) { refresh() }
-                            }
-                        } catch (e: CancellationException) { throw e }
-                        catch (e: Exception) {
-                            refresh()
-                            chatError = e.message ?: "聊天请求失败，输入内容已留在本地聊天记录"
-                        } finally { chatBusy = false }
-                    }
-                }
-            ) { Text(if (chatBusy) "正在回复…" else "发送") }
-            if (!settings.chat.configured()) {
-                Text("请先到「API 与互动」填写聊天 API，才可以发送。",
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodySmall)
-            }
+            TapNestAiChatPanel(petId, settings)
         }
         1 -> {
             NestSection("🎭 人设与世界", "都可以留空；按各自的身份注入，不需要写复杂的角色卡。每只桌宠有自己的设置。")
@@ -304,6 +207,9 @@ fun TapNestAiSettingsPanel(petId: String) {
             OutlinedButton(onClick = {
                 settings = settings.copy(systemPrompt = DEFAULT_PET_SYSTEM_PROMPT)
             }) { Text("恢复默认口语化桌宠提示词") }
+            Button(onClick = { saveNow() }, modifier = Modifier.fillMaxWidth()) {
+                Text("💾 保存人设、世界与提示词")
+            }
         }
         2 -> {
             NestSection("📚 世界书挂载", "本机保存、按角色分别挂载；常驻条目一直注入，关键词条目只匹配本轮聊天输入，不读用户人设或记忆。")
@@ -390,6 +296,9 @@ fun TapNestAiSettingsPanel(petId: String) {
                     },
                     dismissButton = { TextButton(onClick = { deleteBook = null }) { Text("取消") } }
                 )
+            Button(onClick = { saveNow() }, modifier = Modifier.fillMaxWidth()) {
+                Text("💾 保存世界书挂载与条目")
+            }
         }
         3 -> {
             NestSection("🧠 记忆库", "可以亲手新增、修改、删除长期记忆。修改后旧向量会清空；如果设置了硅基流动，会在保存后重新生成语义向量。")
@@ -419,6 +328,64 @@ fun TapNestAiSettingsPanel(petId: String) {
             }
             Text("自动总结不依赖保留原话的数量；总结失败不会删除未整理的聊天。手动记忆不会被自动总结覆盖。",
                 style = MaterialTheme.typography.bodySmall)
+            HorizontalDivider()
+            NestSection("📦 手动整理未总结记录", "不必等达到自动阈值。一次处理目前所有未总结原话；长对话会分批总结，保存成功一批才清理对应的旧消息。")
+            Text("待总结 ${state.turns.count { it.sequence > state.lastSummarizedSequence }} 条消息；完成后会保留最近指定数量的原始聊天。",
+                style = MaterialTheme.typography.bodySmall)
+            AiNumber("这次总结后保留最近 X 条原始消息（0～200）",
+                manualKeepRecent, 0..200) {
+                manualKeepRecent = it
+            }
+            Button(
+                enabled = !manualSummarizing &&
+                    state.turns.any { it.sequence > state.lastSummarizedSequence },
+                modifier = Modifier.fillMaxWidth(),
+                onClick = { manualConfirm = true }
+            ) { Text(if (manualSummarizing) "正在整理…" else "🧠 手动总结当前全部未整理聊天") }
+            if (manualProgress.isNotBlank())
+                Text(manualProgress, style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary)
+            if (manualConfirm) {
+                val count = state.turns.count { it.sequence > state.lastSummarizedSequence }
+                AlertDialog(
+                    onDismissRequest = { manualConfirm = false },
+                    title = { Text("整理未总结聊天？") },
+                    text = { Text("目前有 ${count} 条未总结消息。会按需分批调用记忆总结 API，可能产生费用。每批成功才清理旧聊天；本次保留最近 ${manualKeepRecent} 条原始消息。") },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            manualConfirm = false
+                            manualSummarizing = true
+                            manualProgress = "准备整理…"
+                            val keep = manualKeepRecent
+                            val snapshot = settings
+                            scope.launch {
+                                try {
+                                    withContext(Dispatchers.IO) { store.saveSettings(petId, snapshot) }
+                                    val result = withContext(Dispatchers.IO) {
+                                        TapNestAiEngine(store).summarizeAllUnsummarized(petId, keep) { finished ->
+                                            withContext(Dispatchers.Main) {
+                                                manualProgress = "已经成功保存 ${finished} 批记忆…"
+                                                refresh()
+                                            }
+                                        }
+                                    }
+                                    refresh()
+                                    manualProgress = if (result.batches == 0) "没有待整理消息。"
+                                    else "✅ 已整理完毕，成功保存 ${result.batches} 批长期记忆。本次保留最近 ${keep} 条原话。"
+                                } catch (e: CancellationException) { throw e }
+                                catch (e: Exception) {
+                                    refresh()
+                                    manualProgress = "❌ 整理中断：" +
+                                        (e.message ?: "接口失败") + "。已成功保存的批次保留，剩余原聊天不会丢失。"
+                                } finally { manualSummarizing = false }
+                            }
+                        }) { Text("确认开始") }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { manualConfirm = false }) { Text("取消") }
+                    }
+                )
+            }
             HorizontalDivider()
             NestSection("已保存的长期记忆", "可编辑原文，也可单条删除。只有已经向量化的记忆才能参与语义匹配；未向量化的仍能进入最近记忆。")
             OutlinedButton(onClick = { refresh() }) { Text("刷新记忆列表") }
@@ -489,6 +456,9 @@ fun TapNestAiSettingsPanel(petId: String) {
             AiEndpointEditor("对话 API", settings.chat) {
                 settings = settings.copy(chat = it)
             }
+            TapNestAiEndpointTools("聊天 API", settings.chat, "chat") { model ->
+                settings = settings.copy(chat = settings.chat.copy(model = model))
+            }
             OutlinedButton(onClick = { importExpanded = !importExpanded }) {
                 Text(if (importExpanded) "收起 JSON 导入" else "粘贴 JSON 导入聊天 API")
             }
@@ -538,15 +508,24 @@ fun TapNestAiSettingsPanel(petId: String) {
             OutlinedButton(onClick = { summaryExpanded = !summaryExpanded }) {
                 Text(if (summaryExpanded) "收起总结专用 API" else "展开记忆总结专用 API（可选）")
             }
-            if (summaryExpanded)
+            if (summaryExpanded) {
                 AiEndpointEditor("专属记忆总结 API（留空使用聊天 API）", settings.summary) {
                     settings = settings.copy(summary = it)
                 }
+                TapNestAiEndpointTools("总结 API", settings.summary, "chat") { model ->
+                    settings = settings.copy(summary = settings.summary.copy(model = model))
+                }
+            }
             NestSection("🔎 硅基流动向量", "默认 BAAI/bge-m3。只有设置 Key 才会生成向量；手动新增或编辑记忆也会更新向量。")
             AiEndpointEditor("硅基流动 /v1/embeddings", settings.embedding) {
                 settings = settings.copy(embedding = it)
             }
-            Button(onClick = { saveNow() }, modifier = Modifier.fillMaxWidth()) { Text("保存 API 与互动设置") }
+            TapNestAiEndpointTools("向量 API", settings.embedding, "embedding") { model ->
+                settings = settings.copy(embedding = settings.embedding.copy(model = model))
+            }
+            Button(onClick = { saveNow() }, modifier = Modifier.fillMaxWidth()) {
+                Text("💾 保存 API 与互动设置")
+            }
             Text("请自己填写自己的 API Key，不要把 Key 写进准备分享的安装包或人设世界书。对话和向量请求可能产生 API 提供商费用。",
                 style = MaterialTheme.typography.bodySmall)
         }
