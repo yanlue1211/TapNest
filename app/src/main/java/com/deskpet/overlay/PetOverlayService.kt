@@ -293,7 +293,13 @@ class PetOverlayService : LifecycleService(), ViewModelStoreOwner, SavedStateReg
         if (pet != null) scheduleTapChat(pet.id)
     }
 
+    private fun resetOpenTapBurst() {
+        aiTapJob?.cancel()
+        aiTapBurst.reset()
+    }
+
     private fun onHoldClose() {
+        resetOpenTapBurst()
         // Closing is an explicit user action; disable auto-resume just like notification Stop.
         formPanel?.dismiss()
         formPanel = null
@@ -302,6 +308,7 @@ class PetOverlayService : LifecycleService(), ViewModelStoreOwner, SavedStateReg
     }
 
     private fun onHoldMenu() {
+        resetOpenTapBurst()
         val pet = currentPet ?: return
         if (!anim.isLayeredPet()) return
         runCatching {
@@ -358,6 +365,7 @@ class PetOverlayService : LifecycleService(), ViewModelStoreOwner, SavedStateReg
     }
 
     private fun onDoubleTap() {
+        resetOpenTapBurst()
         val id = petId ?: return
         val settings = runCatching { localAiStore.getSettings(id) }.getOrNull()
         if (settings?.enabled == true && settings.doubleTapInput) {
@@ -576,6 +584,7 @@ class PetOverlayService : LifecycleService(), ViewModelStoreOwner, SavedStateReg
             isCodexPet = anim::isCodexPet,
             onScale = ::onScale,
             onDragStart = {
+                resetOpenTapBurst()
                 cancelCompanionAnimation()
                 anim.setLayeredPickedUp(true)
                 auto?.onUserTouch()
