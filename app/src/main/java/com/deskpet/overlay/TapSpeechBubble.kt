@@ -24,6 +24,9 @@ internal class TapSpeechBubble(
     private val wm: WindowManager
 ) {
     private var view: TextView? = null
+    // Thinking is an independent non-touchable chip: fixed tap speech can update
+    // immediately without hiding the ongoing model request status.
+    private var thinkingView: TextView? = null
     private val density get() = context.resources.displayMetrics.density
     private fun px(dp: Float) = (dp * density).toInt()
 
@@ -73,35 +76,102 @@ internal class TapSpeechBubble(
         }
     }
 
-    fun follow(petX: Float, petY: Float, petWidth: Int, petHeight: Int, safe: Rect) {
-        val v = view ?: return
-        val maxBubbleWidth = min(px(245f), max(px(130f), safe.width() - px(16f)))
-        v.maxWidth = maxBubbleWidth
-        v.measure(
-            View.MeasureSpec.makeMeasureSpec(maxBubbleWidth, View.MeasureSpec.AT_MOST),
-            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
-        )
-        val width = v.measuredWidth.coerceAtLeast(1)
-        val height = v.measuredHeight.coerceAtLeast(1)
-        val margin = px(8f)
-        val xMax = (safe.right - margin - width).coerceAtLeast(safe.left + margin)
-        val x = (petX + petWidth / 2f - width / 2f).toInt()
-            .coerceIn(safe.left + margin, xMax)
-        val above = petY.toInt() - height - px(10f)
-        val below = (petY + petHeight + px(10f)).toInt()
-        val intendedY = if (above >= safe.top) above else below
-        val y = intendedY.coerceIn(safe.top, (safe.bottom - height).coerceAtLeast(safe.top))
-        (v.layoutParams as? WindowManager.LayoutParams)?.let { p ->
-            p.x = x
-            p.y = y
-            p.width = width
-            p.height = height
-            try { wm.updateViewLayout(v, p) } catch (_: Exception) { dismiss() }
+    fun setThinking(active: Boolean) {
+        if (!active) {
+            thinkingView?.let { runCatching { wm.removeView(it) } }
+            thinkingView = null
+            return
+        }
+        if (thinkingView != null) return
+        val chip = TextView(context).apply {
+            text = "…"
+            contentDescription = "AI 正在回复"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+            setTextColor(Color.rgb(53, 92, 68))
+            setPadding(px(9f), px(1f), px(9f), px(5f))
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(226, 245, 230))
+                setCornerRadius(px(20f).toFloat())
+                setStroke(px(1f).coerceAtLeast(1), Color.rgb(166, 212, 180))
+            }
+        }
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            alpha = 0.75f
+            gravity = Gravity.TOP or Gravity.LEFT
+        }
+        try {
+            wm.addView(chip, params)
+            thinkingView = chip
+        } catch (_: Exception) {
+            thinkingView = null
         }
     }
 
-    fun dismiss() {
+    fun follow(petX: Float, petY: Float, petWidth: Int, petHeight: Int, safe: Rect) {
+        val margin = px(8f)
+        view?.let { v ->
+            val maxBubbleWidth = min(px(245f), max(px(130f), safe.width() - px(16f)))
+            v.maxWidth = maxBubbleWidth
+            v.measure(
+                View.MeasureSpec.makeMeasureSpec(maxBubbleWidth, View.MeasureSpec.AT_MOST),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+            )
+            val width = v.measuredWidth.coerceAtLeast(1)
+            val height = v.measuredHeight.coerceAtLeast(1)
+            val xMax = (safe.right - margin - width).coerceAtLeast(safe.left + margin)
+            val x = (petX + petWidth / 2f - width / 2f).toInt()
+                .coerceIn(safe.left + margin, xMax)
+            val above = petY.toInt() - height - px(10f)
+            val below = (petY + petHeight + px(10f)).toInt()
+            val intendedY = if (above >= safe.top) above else below
+            val y = intendedY.coerceIn(safe.top, (safe.bottom - height).coerceAtLeast(safe.top))
+            (v.layoutParams as? WindowManager.LayoutParams)?.let { p ->
+                p.x = x
+                p.y = y
+                p.width = width
+                p.height = height
+                try { wm.updateViewLayout(v, p) } catch (_: Exception) { dismissSpeech() }
+            }
+        }
+        thinkingView?.let { v ->
+            v.measure(
+                View.MeasureSpec.makeMeasureSpec(px(80f), View.MeasureSpec.AT_MOST),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+            )
+            val width = v.measuredWidth.coerceAtLeast(1)
+            val height = v.measuredHeight.coerceAtLeast(1)
+            val x = (petX + petWidth - width / 2f).toInt()
+                .coerceIn(safe.left + margin, (safe.right - width - margin).coerceAtLeast(safe.left + margin))
+            val y = (petY - height / 2f).toInt()
+                .coerceIn(safe.top, (safe.bottom - height).coerceAtLeast(safe.top))
+            (v.layoutParams as? WindowManager.LayoutParams)?.let { p ->
+                p.x = x
+                p.y = y
+                p.width = width
+                p.height = height
+                try { wm.updateViewLayout(v, p) } catch (_: Exception) { setThinking(false) }
+            }
+        }
+    }
+
+    /** Hides a completed speech bubble without erasing the pending AI indicator. */
+    fun dismissSpeech() {
         view?.let { runCatching { wm.removeView(it) } }
         view = null
+    }
+
+    fun dismiss() {
+        dismissSpeech()
+        setThinking(false)
     }
 }
