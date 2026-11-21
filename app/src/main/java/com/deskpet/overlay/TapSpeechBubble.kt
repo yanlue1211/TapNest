@@ -68,12 +68,20 @@ internal class TapSpeechBubble(
             if (view == null) {
                 wm.addView(bubble, params)
                 view = bubble
-            } else {
-                wm.updateViewLayout(bubble, params)
             }
+            bubble.visibility = View.VISIBLE
         } catch (_: Exception) {
             view = null
         }
+    }
+
+    /** Attach the transparent speech surface once at startup, not during first tap. */
+    fun warm() {
+        if (view != null) return
+        show(" ")
+        // show intentionally ignores blank text; install a nonempty invisible view.
+        show("…")
+        view?.visibility = View.INVISIBLE
     }
 
     fun setThinking(active: Boolean) {
@@ -119,7 +127,7 @@ internal class TapSpeechBubble(
 
     fun follow(petX: Float, petY: Float, petWidth: Int, petHeight: Int, safe: Rect) {
         val margin = px(8f)
-        view?.let { v ->
+        view?.takeIf { it.visibility == View.VISIBLE }?.let { v ->
             val maxBubbleWidth = min(px(245f), max(px(130f), safe.width() - px(16f)))
             v.maxWidth = maxBubbleWidth
             v.measure(
@@ -166,12 +174,14 @@ internal class TapSpeechBubble(
 
     /** Hides a completed speech bubble without erasing the pending AI indicator. */
     fun dismissSpeech() {
-        view?.let { runCatching { wm.removeView(it) } }
-        view = null
+        // Keep the attached, non-touchable window to prevent add/remove flicker
+        // when rapidly tapping again. Full cleanup is done on pet/service exit.
+        view?.visibility = View.INVISIBLE
     }
 
     fun dismiss() {
-        dismissSpeech()
+        view?.let { runCatching { wm.removeView(it) } }
+        view = null
         setThinking(false)
     }
 }
