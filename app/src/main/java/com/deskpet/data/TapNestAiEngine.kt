@@ -44,8 +44,13 @@ internal class TapNestAiEngine(private val store: TapNestAiStore) {
             【已保存的长期记忆（最近 ${options.latestMemories} 条 + 语义召回至多 ${options.vectorRecall} 条；有重合时去重）】
             $memoryText
         """.trimIndent()
+        // Bound model context without deleting the user's stored raw history.
+        var contextChars = 0
         val raw = memoryBeforeReply.turns.takeLast(options.keepRecent.coerceIn(1, 80))
-            .map { it.role to it.content }
+            .asReversed().takeWhile {
+                contextChars += it.content.length
+                contextChars <= 24_000
+            }.asReversed().map { it.role to it.content }
         val answer = TapNestAiHttp.chat(settings.chat, instruction, raw)
         store.appendTurn(petId, "assistant", answer)
         // Return immediately. Summarization is scheduled independently by the overlay
@@ -70,7 +75,18 @@ internal class TapNestAiEngine(private val store: TapNestAiStore) {
             settings.summary.model.isBlank()
         ) settings.chat else settings.summary
         require(summaryApi.configured()) { "专属记忆总结 API 配置不完整" }
-        val text = eligible.joinToString("\n") { "${it.role} @ ${it.atMillis}: ${it.content}" }
+        // Never advance the summary watermark past text that was not actually
+        // sent to the model. A batch may be shorter than N for very long messages.
+        val batch = mutableListOf<TapNestChatTurn>()
+        var remainingChars = 18_000
+        for (turn in eligible) {
+            val estimate = turn.content.length + 60
+            if (estimate > remainingChars) break
+            batch.add(turn)
+            remainingChars -= estimate
+        }
+        if (batch.isEmpty()) return
+        val text = batch.joinToString("\n") { "${it.role} @ ${it.atMillis}: ${it.content}" }
         val summary = TapNestAiHttp.chat(
             summaryApi,
             """
@@ -82,7 +98,7 @@ internal class TapNestAiEngine(private val store: TapNestAiStore) {
             listOf("user" to text.take(20000))
         )
         val before = state.memories.map { it.id }.toSet()
-        store.completeSummary(id, eligible.last().sequence, summary)
+        store.completeSummary(id, batch.last().sequence, summary)
         val fresh = store.getMemory(id).memories.lastOrNull { it.id !in before } ?: return
         if (settings.embedding.configured()) {
             // The text memory is already committed; a vector failure must not
