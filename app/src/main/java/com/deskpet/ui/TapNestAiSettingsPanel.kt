@@ -119,7 +119,7 @@ fun TapNestAiSettingsPanel(petId: String) {
     }
     Text("已记录：${stats.turns.size} 条原始聊天、${stats.memories.size} 条长期记忆（已向量化 ${stats.memories.count { it.vector.isNotEmpty() }} 条）。",
         style = MaterialTheme.typography.bodySmall)
-    Text("小提醒：保留的原始聊天条数较多时，第一次总结会稍晚；向量接口未填写 Key 时只注入最近记忆。",
+    Text("小提醒：每累计设定数量的新聊天消息就会整理一次；保留原话的条数不影响总结频率。硅基流动未填 Key 时只注入最近记忆。",
         style = MaterialTheme.typography.bodySmall)
     HorizontalDivider()
     OutlinedButton(onClick = { showSummary = !showSummary }) {
