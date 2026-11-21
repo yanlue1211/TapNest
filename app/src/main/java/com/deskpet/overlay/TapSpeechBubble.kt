@@ -30,7 +30,7 @@ internal class TapSpeechBubble(
     private val density get() = context.resources.displayMetrics.density
     private fun px(dp: Float) = (dp * density).toInt()
 
-    fun show(message: String) {
+    fun show(message: String, reveal: Boolean = true) {
         val safe = message.trim().take(180)
         if (safe.isEmpty()) { dismiss(); return }
         val bubble = view ?: TextView(context).apply {
@@ -49,6 +49,7 @@ internal class TapSpeechBubble(
             elevation = px(3f).toFloat()
         }
         bubble.text = safe
+        bubble.visibility = if (reveal) View.VISIBLE else View.INVISIBLE
         // Android 12+ blocks touch-through of untrusted overlays above the opacity threshold.
         // Use a sub-0.8 window alpha so underlying apps remain usable when a bubble is visible.
         val params = WindowManager.LayoutParams(
@@ -69,7 +70,7 @@ internal class TapSpeechBubble(
                 wm.addView(bubble, params)
                 view = bubble
             }
-            bubble.visibility = View.VISIBLE
+            bubble.visibility = if (reveal) View.VISIBLE else View.INVISIBLE
         } catch (_: Exception) {
             view = null
         }
@@ -78,10 +79,7 @@ internal class TapSpeechBubble(
     /** Attach the transparent speech surface once at startup, not during first tap. */
     fun warm() {
         if (view != null) return
-        show(" ")
-        // show intentionally ignores blank text; install a nonempty invisible view.
-        show("…")
-        view?.visibility = View.INVISIBLE
+        show("…", reveal = false)
     }
 
     fun setThinking(active: Boolean) {
