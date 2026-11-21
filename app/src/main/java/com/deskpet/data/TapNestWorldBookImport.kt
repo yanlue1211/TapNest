@@ -20,7 +20,9 @@ internal object TapNestWorldBookImport {
         val books = when (entries) {
             is JSONArray -> (0 until entries.length()).mapNotNull { entries.optJSONObject(it) }
             is JSONObject -> if (entries.has("content")) listOf(entries)
-                else entries.keys().asSequence().mapNotNull { entries.optJSONObject(it) }.toList()
+                else entries.keys().asSequence().toList()
+                    .sortedWith(compareBy<String> { it.toIntOrNull() ?: Int.MAX_VALUE }.thenBy { it })
+                    .mapNotNull { entries.optJSONObject(it) }
             else -> emptyList()
         }
         return books.take(40).mapNotNull { item ->

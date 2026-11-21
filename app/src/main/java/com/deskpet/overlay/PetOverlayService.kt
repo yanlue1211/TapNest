@@ -58,6 +58,7 @@ class PetOverlayService : LifecycleService(), ViewModelStoreOwner, SavedStateReg
     private var speechJob: Job? = null
     private data class PendingBubble(val text: String, val dwellMs: Long)
     private val bubbleQueue = ArrayDeque<PendingBubble>()
+    private var bubbleGeneration = 0L
     // Each bubble remains readable, and consecutive bubbles have a 1.5s pause.
     private val bubbleGapMillis = 1500L
     private lateinit var companionStore: com.deskpet.data.CompanionStore
@@ -372,6 +373,7 @@ class PetOverlayService : LifecycleService(), ViewModelStoreOwner, SavedStateReg
     }
 
     private fun clearSpeechQueue() {
+        bubbleGeneration++
         speechJob?.cancel()
         speechJob = null
         bubbleQueue.clear()
@@ -409,9 +411,10 @@ class PetOverlayService : LifecycleService(), ViewModelStoreOwner, SavedStateReg
         if (bubbleQueue.size >= 32) bubbleQueue.removeFirst()
         bubbleQueue.addLast(PendingBubble(text.take(180), durationMs.coerceAtLeast(1500L)))
         if (speechJob?.isActive == true) return
+        val generation = bubbleGeneration
         speechJob = sc.launch {
             try {
-                while (bubbleQueue.isNotEmpty()) {
+                while (bubbleQueue.isNotEmpty() && generation == bubbleGeneration) {
                     val next = bubbleQueue.removeFirst()
                     val bubble = speechBubble ?: TapSpeechBubble(this@PetOverlayService, wm)
                         .also { speechBubble = it }
@@ -423,9 +426,12 @@ class PetOverlayService : LifecycleService(), ViewModelStoreOwner, SavedStateReg
                     if (bubbleQueue.isNotEmpty()) delay(bubbleGapMillis)
                 }
             } finally {
-                speechBubble?.dismiss()
-                bubbleQueue.clear()
-                speechJob = null
+                // A cancelled old animation must not clear the NEXT pet's bubble queue.
+                if (generation == bubbleGeneration) {
+                    speechBubble?.dismiss()
+                    bubbleQueue.clear()
+                    speechJob = null
+                }
             }
         }
     }

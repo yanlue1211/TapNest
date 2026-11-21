@@ -198,7 +198,21 @@ fun TapNestAiSettingsPanel(petId: String) {
                                 Text(clock.format(Date(turn.atMillis)),
                                     style = MaterialTheme.typography.labelSmall)
                         }
-                        Text(turn.content.take(4000), style = MaterialTheme.typography.bodyMedium)
+                        // Internal trigger prompts aren't literal messages from the user.
+                        // Surface friendly event labels; save original event text for model context.
+                        val visibleText = if (turn.origin == "event") when {
+                            turn.content.startsWith("现在可以自然地和用户主动") ->
+                                "桌宠主动找你聊天"
+                            turn.content.contains("连续戳了你") ->
+                                Regex("连续戳了你\\s*(\\d+)").find(turn.content)
+                                    ?.groupValues?.getOrNull(1)
+                                    ?.let { "你连续戳了桌宠 ${it} 下" } ?: "你戳了戳桌宠"
+                            turn.content.contains("FEED") -> "你和桌宠进行了喂食互动"
+                            turn.content.contains("BATH") -> "你和桌宠进行了洗澡互动"
+                            turn.content.contains("PLAY") -> "你和桌宠进行了玩耍互动"
+                            else -> "你和桌宠进行了一次互动"
+                        } else turn.content
+                        Text(visibleText.take(4000), style = MaterialTheme.typography.bodyMedium)
                     }
                 }
             }
