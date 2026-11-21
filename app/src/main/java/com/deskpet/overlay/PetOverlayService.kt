@@ -213,12 +213,14 @@ class PetOverlayService : LifecycleService(), ViewModelStoreOwner, SavedStateReg
                         if (petId == id && generation == aiRequestGeneration && screenOn) {
                             val visible = result.text.take(900)
                             val parts = visible.chunked(90)
+                            val hasMore = visible.length < result.text.length
+                            val multiPart = parts.size > 1 || hasMore
                             parts.forEach { part ->
                                 val dwell = (3200L + part.length * 44L).coerceAtMost(9000L)
                                 displayTapLine(part, dwell, captureAiHistory = false,
-                                    queued = parts.size > 1)
+                                    queued = multiPart)
                             }
-                            if (visible.length < result.text.length) {
+                            if (hasMore) {
                                 displayTapLine("后面还有～完整回复可以在日常聊天框看。", 5000L,
                                     captureAiHistory = false, queued = true)
                             }
