@@ -275,9 +275,12 @@ class AnimationController(
             presentedLayeredPickedUp = true
             applyScale()
         }
-        // On release, keep the long canvas until a matching normal frame exists.
-        // Wake the renderer now; stale in-flight frames are rejected by generation.
-        start()
+        // Keep the 30-FPS renderer alive across pickup/release transitions.
+        // Restarting its coroutine here used to cancel the current GPU frame
+        // and briefly expose an empty/stale Surface on some Android ROMs.
+        // Only wake it if an external lifecycle event had already stopped it.
+        // The generation fence still rejects a stale pre-pickup bitmap.
+        if (fj?.isActive != true) start()
     }
     fun cancelInteraction() {
         interactionGeneration.incrementAndGet()
