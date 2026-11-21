@@ -80,15 +80,18 @@ internal class TapSpeechBubble(
     fun warm() {
         if (view != null) return
         show("…", reveal = false)
+        setThinking(true, prewarm = true)
     }
 
-    fun setThinking(active: Boolean) {
+    fun setThinking(active: Boolean, prewarm: Boolean = false) {
         if (!active) {
-            thinkingView?.let { runCatching { wm.removeView(it) } }
-            thinkingView = null
+            thinkingView?.visibility = View.INVISIBLE
             return
         }
-        if (thinkingView != null) return
+        if (thinkingView != null) {
+            thinkingView?.visibility = if (prewarm) View.INVISIBLE else View.VISIBLE
+            return
+        }
         val chip = TextView(context).apply {
             text = "…"
             contentDescription = "AI 正在回复"
@@ -116,8 +119,10 @@ internal class TapSpeechBubble(
             gravity = Gravity.TOP or Gravity.LEFT
         }
         try {
+            chip.visibility = View.INVISIBLE
             wm.addView(chip, params)
             thinkingView = chip
+            chip.visibility = if (prewarm) View.INVISIBLE else View.VISIBLE
         } catch (_: Exception) {
             thinkingView = null
         }
@@ -149,7 +154,7 @@ internal class TapSpeechBubble(
                 try { wm.updateViewLayout(v, p) } catch (_: Exception) { dismissSpeech() }
             }
         }
-        thinkingView?.let { v ->
+        thinkingView?.takeIf { it.visibility == View.VISIBLE }?.let { v ->
             v.measure(
                 View.MeasureSpec.makeMeasureSpec(px(80f), View.MeasureSpec.AT_MOST),
                 View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
@@ -180,6 +185,7 @@ internal class TapSpeechBubble(
     fun dismiss() {
         view?.let { runCatching { wm.removeView(it) } }
         view = null
-        setThinking(false)
+        thinkingView?.let { runCatching { wm.removeView(it) } }
+        thinkingView = null
     }
 }
