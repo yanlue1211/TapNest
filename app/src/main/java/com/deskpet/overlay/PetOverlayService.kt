@@ -467,6 +467,9 @@ class PetOverlayService : LifecycleService(), ViewModelStoreOwner, SavedStateReg
     ) {
         val text = line.trim().take(8000)
         if (text.isBlank()) return
+        // If model speech owns the bubble, this preset was never shown.
+        // Do not write a phantom fixed reply to the timeline either.
+        if (aiSpeechPlaying) return
         val id = petId
         if (captureAiHistory && id != null) {
             sc.launch {
@@ -482,9 +485,8 @@ class PetOverlayService : LifecycleService(), ViewModelStoreOwner, SavedStateReg
                 }
             }
         }
-        // Model speech has priority over any preset/reminder bubble. A tap is
-        // handled separately in onTap() so it still animates and counts.
-        if (aiSpeechPlaying) return
+        // Presets still replace each other immediately; model speech is
+        // protected by the early guard above.
         bubbleGeneration++
         speechJob?.cancel()
         speechJob = null

@@ -204,7 +204,13 @@ class TapNestAiStore(context: Context) {
         val state = getMemory(id)
         if (throughSequence <= state.lastSummarizedSequence) return
         val keep = (keepRecentOverride ?: getSettings(id).memory.keepRecent).coerceIn(0, 200)
-        val retain = if (keep == 0) emptySet() else state.turns.takeLast(keep).map { it.sequence }.toSet()
+        // Preset lines do not consume the real conversation retention budget.
+        // A small separate preset log remains visible in the local chat UI.
+        val retain = if (keep == 0) emptySet() else (
+            TapNestConversationPolicy.modelContext(state.turns).takeLast(keep) +
+                state.turns.filter(TapNestConversationPolicy::isFixedSpeech)
+                    .takeLast(keep.coerceAtMost(30))
+            ).map { it.sequence }.toSet()
         val updated = state.copy(
             lastSummarizedSequence = throughSequence,
             memories = state.memories + TapNestMemory(text = text.take(3000)),
