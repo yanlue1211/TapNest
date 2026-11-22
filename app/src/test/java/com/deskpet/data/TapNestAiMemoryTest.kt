@@ -68,7 +68,7 @@ class TapNestAiMemoryTest {
             val model = TapNestAiPrompt.history(TapNestAiSettings(), turns)
             assertEquals(3, model.size)
             assertEquals(listOf("user", "assistant", "user"), model.map { it.first })
-            assertTrue(model[2].second.contains("并非用户亲口说的话"))
+            assertTrue(model[2].second.contains("互动记录，不是你亲口说的话"))
             assertTrue(model.none { it.second.contains("别戳了啦") })
         } finally { store.delete(id) }
     }
@@ -119,6 +119,26 @@ class TapNestAiMemoryTest {
             assertEquals(listOf(3L, 4L), store.getMemory(id).turns.map { it.sequence })
             store.appendTurn(id, "user", "路上小心")
             assertEquals(5L, store.getMemory(id).turns.last().sequence)
+        } finally { store.delete(id) }
+    }
+
+    @Test fun groupedModelReplyHasOneReplyIdAndMemoryPreservesSourceTime() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val store = TapNestAiStore(ctx)
+        val id = "dated_" + UUID.randomUUID().toString().replace("-", "")
+        try {
+            store.appendTurn(id, "user", "早安")
+            store.appendTurns(id, "assistant", listOf("在呢。", "早上吃了什么？", "一起出门吧。"))
+            val generated = store.getMemory(id).turns.filter { it.role == "assistant" }
+            assertEquals(1, generated.map { it.replyId }.distinct().size)
+            assertTrue(generated[0].replyId.isNotBlank())
+            assertEquals(1, TapNestConversationPolicy.countGeneratedReplies(generated))
+            store.completeSummary(id, 4L, "我和言略聊了早饭。",
+                sourceStartMillis = 1000L, sourceEndMillis = 2000L)
+            val note = store.getMemory(id).memories.single()
+            assertEquals(1000L, note.sourceStartMillis)
+            assertEquals(2000L, note.sourceEndMillis)
+            assertTrue(note.text.startsWith("我和"))
         } finally { store.delete(id) }
     }
 
