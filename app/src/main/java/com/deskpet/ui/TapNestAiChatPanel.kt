@@ -40,7 +40,8 @@ internal fun TapNestAiChatPanel(petId: String, settings: TapNestAiSettings) {
     // displayName is the user's actual name for this pet, never its internal ID.
     // Observe changes live so later renames are also reflected in the chat.
     val charName = pets.firstOrNull { it.id == petId }?.displayName
-        ?.trim()?.takeIf { it.isNotEmpty() } ?: "小伙伴"
+        ?.trim()?.takeIf { it.isNotEmpty() } ?: "角色"
+    val userName = settings.userDisplayName.trim().ifBlank { "你" }
     val scope = rememberCoroutineScope()
     var state by remember(petId) { mutableStateOf(store.getMemory(petId)) }
     var draft by remember(petId) { mutableStateOf("") }
@@ -138,7 +139,7 @@ internal fun TapNestAiChatPanel(petId: String, settings: TapNestAiSettings) {
                             }
                             Spacer(Modifier.height(4.dp))
                         }
-                        TapNestChatBubble(turn, clock, settings.showHistoryTimestamps, charName)
+                        TapNestChatBubble(turn, clock, settings.showHistoryTimestamps, charName, userName)
                     }
                 }
             }
@@ -214,7 +215,8 @@ private fun TapNestChatBubble(
     turn: TapNestChatTurn,
     clock: SimpleDateFormat,
     showTime: Boolean,
-    charName: String
+    charName: String,
+    userName: String
 ) {
     val event = turn.origin == "event" || turn.origin == "reminder"
     val self = turn.role == "user" && !event
@@ -276,7 +278,7 @@ private fun TapNestChatBubble(
                     style = MaterialTheme.typography.labelSmall, color = Color(0xFF527A61))
                 if (showTime) Text(clock.format(Date(turn.atMillis)),
                     style = MaterialTheme.typography.labelSmall, color = Color(0xFF8AA294))
-                if (self) Text("你", style = MaterialTheme.typography.labelSmall,
+                if (self) Text(userName, style = MaterialTheme.typography.labelSmall,
                     color = Color(0xFF527A61))
             }
             Surface(

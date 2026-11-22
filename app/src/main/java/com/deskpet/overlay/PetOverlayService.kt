@@ -771,12 +771,16 @@ class PetOverlayService : LifecycleService(), ViewModelStoreOwner, SavedStateReg
         scaleJob?.cancel()
         cancelCompanionAnimation()
         formSwitchJob?.cancel()
+        quickMenuPanel?.dismiss()
+        quickMenuPanel = null
         formPanel?.dismiss()
         formPanel = null
         removeOverlayView()
         if (::anim.isInitialized) anim.stop()
         auto?.stop()
         clearSpeechQueue()
+        quickMenuPanel?.dismiss()
+        quickMenuPanel = null
         reminderJob?.cancel()
         aiTapJob?.cancel()
         aiAutoJob?.cancel()
@@ -859,6 +863,8 @@ class PetOverlayService : LifecycleService(), ViewModelStoreOwner, SavedStateReg
             }
         }
         clearSpeechQueue()
+        quickMenuPanel?.dismiss()
+        quickMenuPanel = null
         reminderJob?.cancel()
         aiTapJob?.cancel()
         aiAutoJob?.cancel()
