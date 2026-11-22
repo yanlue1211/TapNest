@@ -484,7 +484,9 @@ class PetOverlayService : LifecycleService(), ViewModelStoreOwner, SavedStateReg
                 animateCompanion(id, action, emoji, artwork)
                 val settings = runCatching { localAiStore.getSettings(id) }.getOrNull()
                 if (settings?.enabled == true && settings.interactionChat) {
-                    sendAiMessage(id, "用户与你进行了${action.name}互动（道具：${emoji}，事件：${line}）。请自然回应。")
+                    // The user-configured on-screen line is NOT an objective
+                    // interaction fact. Tell the model only what happened.
+                    sendAiMessage(id, "用户与你进行了${action.name}互动（道具：${emoji}）。请自然回应。")
                 }
             },
             onClose = {
@@ -889,7 +891,7 @@ class PetOverlayService : LifecycleService(), ViewModelStoreOwner, SavedStateReg
                 delay(if (minutes > 0) minutes * 60_000L else 15000L)
                 if (petId != id || !screenOn || aiMutex.isLocked || minutes <= 0) continue
                 if (options?.enabled == true) {
-                    sendAiMessage(id, "现在可以自然地和用户主动说一句话。不必每次都找话题，也不要假装看见屏幕。")
+                    sendAiMessage(id, "现在可以自然地和用户主动说一句话。不必每次都找话题，也不要假装看见屏幕。", origin = "auto")
                 } else {
                     val pet = currentPet
                     if (pet?.tapBubbleEnabled == true) {

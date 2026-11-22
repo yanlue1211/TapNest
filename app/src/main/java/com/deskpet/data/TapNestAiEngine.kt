@@ -34,8 +34,10 @@ internal class TapNestAiEngine(private val store: TapNestAiStore) {
         require(message.isNotEmpty()) { "消息为空" }
         val charName = store.getCharacterName(petId)
         val userName = settings.userDisplayName.ifBlank { "你" }
-        // Save user's actual input even if the network fails, so it isn't lost.
-        store.appendTurn(petId, "user", message, origin)
+        // The auto-speaker's internal schedule instruction isn't something
+        // the actual person said or an observed event. Don't contaminate
+        // chat, recall or memory with it. Actual generated speech is saved.
+        if (origin != "auto") store.appendTurn(petId, "user", message, origin)
         val memoryBeforeReply = store.getMemory(petId)
         val options = settings.memory
         var warning = ""
@@ -67,7 +69,9 @@ internal class TapNestAiEngine(private val store: TapNestAiStore) {
             }.asReversed()
         val raw = TapNestAiPrompt.history(
             settings, history, charName = charName, userName = userName
-        )
+        ) + if (origin == "auto") listOf(
+            "user" to "【只触发一次主动发言】" + message
+        ) else emptyList()
         val rawAnswer = TapNestAiHttp.chat(settings.chat, instruction, raw)
         val bubbleReply = if (bubbleFormat) TapNestAiBubbleFormat.parse(rawAnswer) else null
         val answer = bubbleReply?.historyText ?: rawAnswer

@@ -12,7 +12,12 @@ internal object TapNestConversationPolicy {
     // Ordinary preset dialogue and user-scheduled reminder text are local
     // visuals, not generated words. Old backups already carry these origins.
     fun isFixedSpeech(turn: TapNestChatTurn): Boolean =
-        turn.origin == "bubble" || turn.origin == "reminder"
+        turn.origin == "bubble" || turn.origin == "reminder" ||
+            turn.origin == "auto" ||
+            // Old versions persisted the scheduler's instructions as a user
+            // "event". These are still NOT a conversation or a memory.
+            (turn.origin == "event" &&
+                turn.content.startsWith("现在可以自然地和用户主动"))
 
     fun modelContext(turns: List<TapNestChatTurn>): List<TapNestChatTurn> =
         turns.filterNot(::isFixedSpeech)
