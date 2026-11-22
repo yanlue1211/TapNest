@@ -272,7 +272,7 @@ private fun TapNestChatBubble(
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                if (!self) Text("🐾 ${charName} · AI 回复",
+                if (!self) Text("🐾 ${charName} · 实时回复",
                     style = MaterialTheme.typography.labelSmall, color = Color(0xFF527A61))
                 if (showTime) Text(clock.format(Date(turn.atMillis)),
                     style = MaterialTheme.typography.labelSmall, color = Color(0xFF8AA294))

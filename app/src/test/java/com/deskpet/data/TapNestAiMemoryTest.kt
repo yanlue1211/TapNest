@@ -140,9 +140,9 @@ class TapNestAiMemoryTest {
             store.saveSettings(id, TapNestAiSettings(memory =
                 AiMemoryOptions(summarizeEvery = 20, keepRecent = 2)))
             store.appendTurn(id, "user", "真实提问一")
-            repeat(25) { store.appendTurn(id, "assistant", "预设第$it句", origin = "bubble") }
+            repeat(25) { store.appendTurn(id, "assistant", "预设第${it}句", origin = "bubble") }
             store.appendTurn(id, "assistant", "真正的模型回答")
-            repeat(25) { store.appendTurn(id, "assistant", "后续预设第$it句", origin = "bubble") }
+            repeat(25) { store.appendTurn(id, "assistant", "后续预设第${it}句", origin = "bubble") }
             val lastSequence = store.getMemory(id).turns.last().sequence
             store.completeSummary(id, lastSequence, "已成功提取真正的对话", keepRecentOverride = 2)
             val recent = store.getMemory(id).turns
