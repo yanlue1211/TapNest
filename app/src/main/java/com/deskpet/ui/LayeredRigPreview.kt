@@ -500,7 +500,9 @@ internal fun LayeredRigPreview(
             }
             val bodyOpacity = if (TapNestClothing.isLinked(layer)) poseFor("body").alpha else 1f
             paint.alpha = (TapNestClothing.combinedAlpha(layer, poseFor(layer.id).alpha, bodyOpacity) * 255).toInt()
-            val skinLayer = TapNestLayerActions.skinForAction(TapNestClothing.skinOwner(layer, nodes), rig.layers, (now - previewStartedAt).coerceAtLeast(0L), touchElapsed)
+            val motionOwner = TapNestClothing.skinOwner(layer, nodes)
+            val skinLayer = TapNestLayerActions.skinForAction(motionOwner, rig.layers, (now - previewStartedAt).coerceAtLeast(0L), touchElapsed)
+            val sharedFlick = TapNestLayerActions.sharedContinuousPulse(motionOwner, rig.layers, (now - previewStartedAt).coerceAtLeast(0L), touchElapsed)
             val spring = mode == RigPreviewMode.TEST && skinLayer.idleSwing && skinLayer.idleFlexibleEnabled &&
                 skinLayer.bones.size >= 2 && skinLayer.swingMode == TapNestSwingMode.SPRING
             val resolution = if (spring) TapNestFlexibleMesh.SPRING_GRID else TapNestFlexibleMesh.GRID
@@ -517,7 +519,9 @@ internal fun LayeredRigPreview(
                 if (mode == RigPreviewMode.TEST && !pickupPreview) TapNestLayerActions.jointAngles(child, rig.layers, elapsed, touchElapsed, idle) else null
             }
             val impulseActive = jointAngles !== idleAngles
-            if (spring && skinLayer.boneChains.isEmpty() && skinLayer.boneRegion == TapNestBoneRegion() && !impulseActive && !skinLayer.idlePlane.enabled && skinLayer.shapePreservation >= 0.999f &&
+            if (spring && skinLayer.boneChains.isEmpty() && skinLayer.boneRegion == TapNestBoneRegion() && !impulseActive &&
+                !TapNestLayerActions.hasSharedContinuousFlexibleAction(motionOwner) &&
+                !skinLayer.idlePlane.enabled && skinLayer.shapePreservation >= 0.999f &&
                 skinLayer.bones.all { it.swingDirection == TapNestBoneSwingDirection.AUTO } &&
                 jointAngles != null && jointAngles.isNotEmpty()) {
                 val root = skinLayer.bones.first()
@@ -529,12 +533,11 @@ internal fun LayeredRigPreview(
                 native.restore()
             } else {
                 val mesh = if (mode == RigPreviewMode.TEST) TapNestFlexibleMesh.vertices(
-                    if (impulseActive) skinLayer.copy(shapePreservation = 0f) else skinLayer, drawSize.first, drawSize.second, elapsed, resolution, jointAngles, extraAngles,
+                    if (impulseActive && !sharedFlick) skinLayer.copy(shapePreservation = 0f) else skinLayer,
+                    drawSize.first, drawSize.second, elapsed, resolution, jointAngles, extraAngles,
                     // Identical motion motor/mesh path as the floating overlay.
-                    angleDriveAmplitude = if (spring && !impulseActive &&
-                        skinLayer.idlePlane.enabled && !skinLayer.idlePlane.linear) 0f
-                    else TapNestLayerActions.activeFlexibleDriveAmplitude(
-                        skinLayer, rig.layers, elapsed, touchElapsed)) else null
+                    angleDriveAmplitude = TapNestLayerActions.meshAngleDriveAmplitude(
+                        skinLayer, rig.layers, elapsed, touchElapsed, impulseActive)) else null
                 if (mesh != null) {
                     native.drawBitmapMesh(art.bitmap, resolution, resolution, mesh, 0, null, 0, paint)
                 } else native.drawBitmap(art.bitmap, null,
