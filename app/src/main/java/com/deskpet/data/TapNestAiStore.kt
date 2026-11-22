@@ -54,6 +54,8 @@ data class TapNestAiSettings(
     val personality: String = "",
     val charProfile: String = "",
     val userProfile: String = "",
+    /** Optional real conversation name of the person chatting with this pet. */
+    val userDisplayName: String = "",
     val worldSetting: String = "",
     val worldBooks: List<AiWorldBookEntry> = emptyList(),
     val systemPrompt: String = DEFAULT_PET_SYSTEM_PROMPT,
@@ -75,8 +77,10 @@ data class TapNestChatTurn(
     val role: String,
     val content: String,
     val atMillis: Long,
-    /** chat=ordinary user/AI turn; event=pet interaction/autonomous request; bubble=fixed pet speech. */
-    val origin: String = "chat"
+    /** chat=real conversation; event=interaction; bubble/reminder=user-defined local text. */
+    val origin: String = "chat",
+    /** One model API answer can contain multiple visible messages; count it once for auto summary. */
+    val replyId: String = ""
 )
 
 @Serializable
@@ -84,7 +88,10 @@ data class TapNestMemory(
     val id: String = UUID.randomUUID().toString(),
     val text: String,
     val atMillis: Long = System.currentTimeMillis(),
-    val vector: List<Float> = emptyList()
+    val vector: List<Float> = emptyList(),
+    /** Source conversation span, distinct from this memory's creation timestamp. */
+    val sourceStartMillis: Long? = null,
+    val sourceEndMillis: Long? = null
 )
 
 @Serializable
@@ -97,8 +104,14 @@ data class TapNestMemoryState(
 
 /** Synchronized, atomic replacements. Do not silently wipe malformed files. */
 class TapNestAiStore(context: Context) {
+    private val appContext = context.applicationContext
     private val json = Json { ignoreUnknownKeys = true; prettyPrint = true }
-    private val root = File(context.filesDir, "tapnest_local_ai").also { it.mkdirs() }
+    private val root = File(appContext.filesDir, "tapnest_local_ai").also { it.mkdirs() }
+
+    /** The actual per-pet display name comes from the app's canonical pet repository. */
+    suspend fun getCharacterName(id: String): String =
+        (appContext as? com.deskpet.DeskPetApp)?.petRepository?.getPet(id)
+            ?.displayName?.trim()?.takeIf { it.isNotBlank() } ?: "角色"
 
     private fun folder(petId: String): File {
         require(petId.matches(Regex("[a-zA-Z0-9_-]{1,100}"))) { "角色标识无效" }
@@ -135,6 +148,7 @@ class TapNestAiStore(context: Context) {
             personality = value.personality.take(6000),
             charProfile = value.charProfile.take(6000),
             userProfile = value.userProfile.take(6000),
+            userDisplayName = value.userDisplayName.trim().take(50),
             worldSetting = value.worldSetting.take(8000),
             systemPrompt = value.systemPrompt.take(6000),
             worldBooks = value.worldBooks.take(40).map { book ->
@@ -179,13 +193,15 @@ class TapNestAiStore(context: Context) {
         }
         val state = getMemory(id)
         val now = System.currentTimeMillis()
+        val batchId = if (role == "assistant" && origin == "chat") UUID.randomUUID().toString() else ""
         val fresh = texts.mapIndexed { index, text ->
             TapNestChatTurn(
                 sequence = state.nextSequence + index,
                 role = role,
                 content = text.take(8000),
                 atMillis = now,
-                origin = origin
+                origin = origin,
+                replyId = batchId
             )
         }
         val updated = state.copy(
@@ -199,7 +215,9 @@ class TapNestAiStore(context: Context) {
         id: String,
         throughSequence: Long,
         text: String,
-        keepRecentOverride: Int? = null
+        keepRecentOverride: Int? = null,
+        sourceStartMillis: Long? = null,
+        sourceEndMillis: Long? = null
     ) {
         val state = getMemory(id)
         if (throughSequence <= state.lastSummarizedSequence) return
@@ -213,7 +231,11 @@ class TapNestAiStore(context: Context) {
             ).map { it.sequence }.toSet()
         val updated = state.copy(
             lastSummarizedSequence = throughSequence,
-            memories = state.memories + TapNestMemory(text = text.take(3000)),
+            memories = state.memories + TapNestMemory(
+                text = text.take(3000),
+                sourceStartMillis = sourceStartMillis,
+                sourceEndMillis = sourceEndMillis
+            ),
             turns = state.turns.filter { it.sequence > throughSequence || it.sequence in retain }
         )
         write(memoryFile(id), json.encodeToString(updated))
