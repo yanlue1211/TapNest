@@ -2,6 +2,7 @@ package com.deskpet.data
 
 import androidx.test.core.app.ApplicationProvider
 import android.content.Context
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -128,6 +129,47 @@ class TapNestAiMemoryTest {
             runCatching { store.appendTurns(id, "assistant", listOf("你好", "  ")) }
                 .onSuccess { fail("Blank second bubble must reject the whole batch") }
             assertEquals(before, store.getMemory(id))
+        } finally { store.delete(id) }
+    }
+
+    @Test fun retainingThirtyRealMessagesNeverCountsPresetSpeechAsRealChat() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val store = TapNestAiStore(ctx)
+        val id = "presetret_" + UUID.randomUUID().toString().replace("-", "")
+        try {
+            store.saveSettings(id, TapNestAiSettings(memory =
+                AiMemoryOptions(summarizeEvery = 20, keepRecent = 2)))
+            store.appendTurn(id, "user", "真实提问一")
+            repeat(25) { store.appendTurn(id, "assistant", "预设第$it句", origin = "bubble") }
+            store.appendTurn(id, "assistant", "真正的模型回答")
+            repeat(25) { store.appendTurn(id, "assistant", "后续预设第$it句", origin = "bubble") }
+            val lastSequence = store.getMemory(id).turns.last().sequence
+            store.completeSummary(id, lastSequence, "已成功提取真正的对话", keepRecentOverride = 2)
+            val recent = store.getMemory(id).turns
+            assertEquals(listOf("真实提问一", "真正的模型回答"),
+                TapNestConversationPolicy.modelContext(recent).map { it.content })
+            assertEquals(2, recent.count { TapNestConversationPolicy.isFixedSpeech(it) })
+            assertEquals(1, store.getMemory(id).memories.size)
+            store.completeSummary(id, lastSequence, "重复总结")
+            assertEquals(1, store.getMemory(id).memories.size)
+        } finally { store.delete(id) }
+    }
+
+    @Test fun manualSummaryOfOnlyFixedPresetLinesDoesNotCallUnconfiguredApi() = runBlocking {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val store = TapNestAiStore(ctx)
+        val id = "presetonly_" + UUID.randomUUID().toString().replace("-", "")
+        try {
+            // enabled=true but no API configured: a bug that attempts paid
+            // summarization would throw instead of returning zero batches.
+            store.saveSettings(id, TapNestAiSettings(enabled = true))
+            repeat(35) {
+                store.appendTurn(id, "assistant", "预设台词：$it", origin = "bubble")
+            }
+            val result = TapNestAiEngine(store).summarizeAllUnsummarized(id, keepRecent = 30)
+            assertEquals(0, result.batches)
+            assertEquals(35, store.getMemory(id).turns.size)
+            assertTrue(store.getMemory(id).memories.isEmpty())
         } finally { store.delete(id) }
     }
 
