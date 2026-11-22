@@ -163,7 +163,7 @@ private fun FormMenu(
                     }
                 }
             }
-            Text("长按 1～5 秒松手换装；原地按住超过 5 秒关闭桌宠。",
+            Text("长按 1～5 秒松手进入桌宠设置，可选择换装或生活互动；超过 5 秒关闭。",
                 style = MaterialTheme.typography.labelSmall,
                 color = Color(0xFF5C7564))
         }

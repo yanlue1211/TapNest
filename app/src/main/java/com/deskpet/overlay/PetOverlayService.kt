@@ -72,6 +72,7 @@ class PetOverlayService : LifecycleService(), ViewModelStoreOwner, SavedStateReg
     private var aiRequestGeneration = 0L
     private var activeAiRequests = 0
     private var formPanel: FormFloatingPanel? = null
+    private var quickMenuPanel: PetQuickMenuPanel? = null
     private var formSwitchJob: Job? = null
     private var currentPet: PetInfo? = null
     private var touchLineIndex = 0
@@ -119,6 +120,8 @@ class PetOverlayService : LifecycleService(), ViewModelStoreOwner, SavedStateReg
                     auto?.stop()
                     clearSpeechQueue()
                     speechBubble?.dismiss()
+                    quickMenuPanel?.dismiss()
+                    quickMenuPanel = null
                 }
                 Intent.ACTION_SCREEN_ON -> {
                     screenOn = true
@@ -338,6 +341,8 @@ class PetOverlayService : LifecycleService(), ViewModelStoreOwner, SavedStateReg
         // Closing is an explicit user action; disable auto-resume just like notification Stop.
         formPanel?.dismiss()
         formPanel = null
+        quickMenuPanel?.dismiss()
+        quickMenuPanel = null
         repo.setOverlayAutoResumeAsync(false)
         stopSelf()
     }
@@ -345,13 +350,52 @@ class PetOverlayService : LifecycleService(), ViewModelStoreOwner, SavedStateReg
     private fun onHoldMenu() {
         resetOpenTapBurst()
         val pet = currentPet ?: return
-        if (!anim.isLayeredPet()) return
+        // Long hold now ALWAYS opens the shared entry (also for single-frame PNG
+        // and other pets). Previously this exited for non-layered / no wardrobe
+        // pets, stranding feeding/bathing/play behind a double-tap shortcut.
+        val hasWardrobe = if (anim.isLayeredPet()) runCatching {
+            val collection = com.deskpet.data.TapNestFormStore(this).load(pet)
+            collection.forms.size > 1 ||
+                com.deskpet.engine.TapNestForms.availableParts(collection).isNotEmpty()
+        }.getOrDefault(false) else false
+
+        quickMenuPanel?.dismiss()
+        formPanel?.dismiss()
+        formPanel = null
+        floatingPanel?.dismiss()
+        floatingPanel = null
+        aiInputPanel?.dismiss()
+        aiInputPanel = null
+        quickMenuPanel = PetQuickMenuPanel(this, wm, this, this, this).also { panel ->
+            panel.show(
+                wx, wy, anim.petWidth.value, anim.petHeight.value, safeBounds(),
+                hasWardrobe = hasWardrobe,
+                onWardrobe = {
+                    panel.dismiss()
+                    if (quickMenuPanel === panel) quickMenuPanel = null
+                    openWardrobePanel(pet)
+                },
+                onInteraction = {
+                    panel.dismiss()
+                    if (quickMenuPanel === panel) quickMenuPanel = null
+                    openCompanionPanel()
+                },
+                onClose = {
+                    panel.dismiss()
+                    if (quickMenuPanel === panel) quickMenuPanel = null
+                }
+            )
+        }
+    }
+
+    private fun openWardrobePanel(pet: PetInfo) {
+        if (petId != pet.id || !anim.isLayeredPet()) return
         runCatching {
             val forms = com.deskpet.data.TapNestFormStore(this).load(pet)
-            // Don't raise a meaningless wardrobe panel if the pet has only
-            // one form and no uploaded accessory at all.
             if (forms.forms.size <= 1 &&
                 com.deskpet.engine.TapNestForms.availableParts(forms).isEmpty()) return
+            quickMenuPanel?.dismiss()
+            quickMenuPanel = null
             floatingPanel?.dismiss()
             floatingPanel = null
             formPanel?.dismiss()
@@ -402,6 +446,8 @@ class PetOverlayService : LifecycleService(), ViewModelStoreOwner, SavedStateReg
     private fun onDoubleTap() {
         resetOpenTapBurst()
         val id = petId ?: return
+        quickMenuPanel?.dismiss()
+        quickMenuPanel = null
         val settings = runCatching { localAiStore.getSettings(id) }.getOrNull()
         if (settings?.enabled == true && settings.doubleTapInput) {
             floatingPanel?.dismiss()
@@ -423,6 +469,8 @@ class PetOverlayService : LifecycleService(), ViewModelStoreOwner, SavedStateReg
     private fun openCompanionPanel() {
         val id = petId ?: return
         val person = currentPet ?: return
+        quickMenuPanel?.dismiss()
+        quickMenuPanel = null
         aiInputPanel?.dismiss()
         aiInputPanel = null
         formPanel?.dismiss()
@@ -436,7 +484,9 @@ class PetOverlayService : LifecycleService(), ViewModelStoreOwner, SavedStateReg
                 animateCompanion(id, action, emoji, artwork)
                 val settings = runCatching { localAiStore.getSettings(id) }.getOrNull()
                 if (settings?.enabled == true && settings.interactionChat) {
-                    sendAiMessage(id, "用户与你进行了${action.name}互动（道具：${emoji}，事件：${line}）。请自然回应。")
+                    // The user-configured on-screen line is NOT an objective
+                    // interaction fact. Tell the model only what happened.
+                    sendAiMessage(id, "用户与你进行了${action.name}互动（道具：${emoji}）。请自然回应。")
                 }
             },
             onClose = {
@@ -723,12 +773,16 @@ class PetOverlayService : LifecycleService(), ViewModelStoreOwner, SavedStateReg
         scaleJob?.cancel()
         cancelCompanionAnimation()
         formSwitchJob?.cancel()
+        quickMenuPanel?.dismiss()
+        quickMenuPanel = null
         formPanel?.dismiss()
         formPanel = null
         removeOverlayView()
         if (::anim.isInitialized) anim.stop()
         auto?.stop()
         clearSpeechQueue()
+        quickMenuPanel?.dismiss()
+        quickMenuPanel = null
         reminderJob?.cancel()
         aiTapJob?.cancel()
         aiAutoJob?.cancel()
@@ -811,6 +865,8 @@ class PetOverlayService : LifecycleService(), ViewModelStoreOwner, SavedStateReg
             }
         }
         clearSpeechQueue()
+        quickMenuPanel?.dismiss()
+        quickMenuPanel = null
         reminderJob?.cancel()
         aiTapJob?.cancel()
         aiAutoJob?.cancel()
@@ -835,7 +891,7 @@ class PetOverlayService : LifecycleService(), ViewModelStoreOwner, SavedStateReg
                 delay(if (minutes > 0) minutes * 60_000L else 15000L)
                 if (petId != id || !screenOn || aiMutex.isLocked || minutes <= 0) continue
                 if (options?.enabled == true) {
-                    sendAiMessage(id, "现在可以自然地和用户主动说一句话。不必每次都找话题，也不要假装看见屏幕。")
+                    sendAiMessage(id, "现在可以自然地和用户主动说一句话。不必每次都找话题，也不要假装看见屏幕。", origin = "auto")
                 } else {
                     val pet = currentPet
                     if (pet?.tapBubbleEnabled == true) {

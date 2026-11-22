@@ -177,9 +177,17 @@ fun TapNestAiSettingsPanel(petId: String) {
                 modifier = Modifier.fillMaxWidth(), minLines = 3, maxLines = 9
             )
             OutlinedTextField(
+                value = settings.userDisplayName,
+                onValueChange = { settings = settings.copy(userDisplayName = it.take(50)) },
+                label = { Text("你的名字（用于角色对话、记忆提取和聊天标签）") },
+                placeholder = { Text("例如：言略") },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true
+            )
+            OutlinedTextField(
                 value = settings.userProfile,
                 onValueChange = { settings = settings.copy(userProfile = it.take(6000)) },
-                label = { Text("User 人设（用户是谁、喜欢什么）") },
+                label = { Text("你的人设（喜好、习惯、与角色的关系）") },
                 modifier = Modifier.fillMaxWidth(), minLines = 2, maxLines = 8
             )
             OutlinedTextField(
@@ -313,8 +321,8 @@ fun TapNestAiSettingsPanel(petId: String) {
             Button(onClick = { saveManualMemory(null, newMemory) },
                 enabled = !memoryBusy && newMemory.isNotBlank()) { Text("＋ 加入记忆库") }
             HorizontalDivider()
-            NestSection("自动总结与召回", "只根据真实聊天与互动整理记忆，预设台词不参与总结、不计入自动总结阈值；每轮默认最近五条长期记忆加向量召回十条。")
-            AiNumber("多少条新聊天总结一次（2～200）", settings.memory.summarizeEvery, 2..200) {
+            NestSection("自动总结与召回", "每N次真正的角色模型回复才触发一次自动记忆整理（同一轮多气泡只算一次）。固定台词、定时提醒、手动输入和互动事件不算次数；仍可作为真实对话上下文整理。召回记忆带上原对话时间和整理时间。")
+            AiNumber("每多少次真正的模型回复总结一次（2～200）", settings.memory.summarizeEvery, 2..200) {
                 settings = settings.copy(memory = settings.memory.copy(summarizeEvery = it))
             }
             AiNumber("保留多少条最近真实聊天（0～200）", settings.memory.keepRecent, 0..200) {
@@ -330,7 +338,7 @@ fun TapNestAiSettingsPanel(petId: String) {
                 style = MaterialTheme.typography.bodySmall)
             HorizontalDivider()
             NestSection("📦 手动整理未总结记录", "不必等达到自动阈值。一次处理目前所有未总结原话；长对话会分批总结，保存成功一批才清理对应的旧消息。")
-            Text("待总结 ${com.deskpet.data.TapNestConversationPolicy.unsummarized(state).size} 条真实消息（固定台词不计算）；完成后按设置保留最近的真实聊天。",
+            Text("待整理真实聊天 ${com.deskpet.data.TapNestConversationPolicy.unsummarized(state).size} 条，其中模型回复 ${com.deskpet.data.TapNestConversationPolicy.countGeneratedReplies(com.deskpet.data.TapNestConversationPolicy.unsummarized(state))} 次；固定文案不计入。",
                 style = MaterialTheme.typography.bodySmall)
             AiNumber("这次总结后保留最近 X 条原始消息（0～200）",
                 manualKeepRecent, 0..200) {
@@ -394,9 +402,16 @@ fun TapNestAiSettingsPanel(petId: String) {
                 key(note.id) {
                     ElevatedCard(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(clock.format(Date(note.atMillis)) + " · " +
+                            Text("记忆整理：" + clock.format(Date(note.atMillis)) + " · " +
                                     if (note.vector.isNotEmpty()) "✓ 已向量化" else "未向量化",
                                 style = MaterialTheme.typography.labelSmall)
+                            Text(
+                                if (note.sourceStartMillis != null && note.sourceEndMillis != null)
+                                    "原对话：" + clock.format(Date(note.sourceStartMillis)) + " 至 " +
+                                        clock.format(Date(note.sourceEndMillis))
+                                else "原对话时间：旧记忆未单独记录",
+                                style = MaterialTheme.typography.labelSmall
+                            )
                             if (editingMemory == note.id) {
                                 OutlinedTextField(
                                     value = editingText,

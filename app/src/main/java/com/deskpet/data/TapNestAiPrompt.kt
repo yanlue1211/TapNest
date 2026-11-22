@@ -25,7 +25,9 @@ internal object TapNestAiPrompt {
         notes: List<TapNestMemory>,
         latestInput: String,
         nowMillis: Long = System.currentTimeMillis(),
-        zone: TimeZone = TimeZone.getDefault()
+        zone: TimeZone = TimeZone.getDefault(),
+        charName: String = "角色",
+        userName: String = settings.userDisplayName.ifBlank { "你" }
     ): String {
         var chars = 0
         val bookText = settings.worldBooks.asSequence()
@@ -44,13 +46,20 @@ internal object TapNestAiPrompt {
                 }
             }.joinToString("\n\n")
         val memoryText = notes.joinToString("\n") {
-            "- [" + time(it.atMillis, zone).take(10) + "] " + it.text
+            "- " + TapNestMemoryTimeline.renderRecall(it, zone)
         }.ifBlank { "暂无长期记忆" }
         val charText = settings.charProfile.ifBlank { settings.personality }
         return buildList {
-            add(settings.systemPrompt.ifBlank { DEFAULT_PET_SYSTEM_PROMPT }.take(6000))
-            if (charText.isNotBlank()) add("【Char 简单人设】\n" + charText.take(6000))
-            if (settings.userProfile.isNotBlank()) add("【User 简单人设】\n" + settings.userProfile.take(6000))
+            val system = settings.systemPrompt.ifBlank { DEFAULT_PET_SYSTEM_PROMPT }
+            // Keep user-authored prompts intact. Adapt only our own bundled
+            // default wording to the actual two participants.
+            add((if (system == DEFAULT_PET_SYSTEM_PROMPT)
+                system.replace("用户", userName)
+            else system).take(6000))
+            add("【对话双方的实际姓名】\n你是" + charName + "，对方是" + userName +
+                "。下文聊天和记忆都属于你们两人；请用自己的第一人称自然叙述。")
+            if (charText.isNotBlank()) add("【" + charName + "的人设】\n" + charText.take(6000))
+            if (settings.userProfile.isNotBlank()) add("【" + userName + "的人设】\n" + settings.userProfile.take(6000))
             if (settings.worldSetting.isNotBlank()) add("【基础世界设定】\n" + settings.worldSetting.take(8000))
             if (bookText.isNotBlank()) add("【本轮启用的世界书】\n" + bookText)
             if (settings.timeAwareness) {
@@ -58,23 +67,31 @@ internal object TapNestAiPrompt {
                     "（" + zone.id + "）。区分过去、现在、未来；历史事件即使再次被读到也不能当成刚发生。" +
                     "无事实依据时不要虚构角色此刻做了什么。")
             }
-            add("【记忆（最近 " + settings.memory.latestMemories +
-                " 条 + 语义召回最多 " + settings.memory.vectorRecall + " 条，去重）】\n" + memoryText)
+            add("【长期记忆（最近 " + settings.memory.latestMemories +
+                " 条 + 语义召回最多 " + settings.memory.vectorRecall + " 条，去重）】\n" +
+                "每条附带其原对话时间及记忆整理时间（" + zone.id + "），均为过去记录。" +
+                "不要因本轮再次召回便当成现在刚发生；若记忆叙述了过去或未来计划，" +
+                "需结合记录中的时间判断是否已经发生，未知则不要凭空确定。\n" + memoryText)
         }.joinToString("\n\n")
     }
 
     fun history(
         settings: TapNestAiSettings,
         turns: List<TapNestChatTurn>,
-        zone: TimeZone = TimeZone.getDefault()
+        zone: TimeZone = TimeZone.getDefault(),
+        charName: String = "角色",
+        userName: String = settings.userDisplayName.ifBlank { "你" }
     ): List<Pair<String, String>> = TapNestConversationPolicy.modelContext(turns).map { turn ->
+        val speaker = if (turn.role == "assistant") charName else userName
         val content = when (turn.origin) {
-            "event" -> "【桌宠交互或主动发言事件，并非用户亲口说的话】" + turn.content
-            "reminder" -> "【用户设定的提醒】" + turn.content
+            "event" -> "【互动记录，不是" + userName + "亲口说的话】" +
+                turn.content.replace("用户", userName)
             else -> turn.content
         }
-        turn.role to if (settings.showHistoryTimestamps) {
-            "[" + time(turn.atMillis, zone) + "] " + content
-        } else content
+        // OpenAI-compatible role identifiers remain machine-readable,
+        // but the actual conversation has human names in the text body.
+        turn.role to (if (settings.showHistoryTimestamps) {
+            "[" + time(turn.atMillis, zone) + "] "
+        } else "") + "【" + speaker + "】" + content
     }
 }

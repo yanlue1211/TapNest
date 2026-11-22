@@ -52,6 +52,35 @@ class TapNestConversationPolicyTest {
         assertTrue(TapNestConversationPolicy.unsummarized(state, 11L).isEmpty())
     }
 
+    @Test fun autoSummaryCountsOnlyCompletedGenerationsAndOneBatchOnce() {
+        val turns = listOf(
+            turn(1L, "user", "普通问题", "chat"),
+            turn(2L, "assistant", "预设一句", "bubble"),
+            turn(3L, "assistant", "固定提醒", "reminder"),
+            turn(4L, "user", "用户连续戳了你3下", "event"),
+            TapNestChatTurn(5L, "assistant", "第一句话", 6000L, replyId = "replyA"),
+            TapNestChatTurn(6L, "assistant", "第二句话", 6000L, replyId = "replyA"),
+            turn(7L, "user", "后来又问", "chat"),
+            TapNestChatTurn(8L, "assistant", "下一轮回复", 9000L, replyId = "replyB"),
+            turn(9L, "user", "现在可以自然地和用户主动说一句话。", "event")
+        )
+        assertEquals(2, TapNestConversationPolicy.countGeneratedReplies(turns))
+        assertEquals(listOf(1L, 4L, 5L, 6L, 7L, 8L),
+            TapNestConversationPolicy.modelContext(turns).map { it.sequence })
+        val state = TapNestMemoryState(turns = turns)
+        assertEquals(2, TapNestConversationPolicy.countGeneratedReplies(
+            TapNestConversationPolicy.unsummarized(state)))
+    }
+
+    @Test fun legacyMultiBubbleIsGroupedBySameSavedTimestamp() {
+        val turns = listOf(
+            TapNestChatTurn(1L, "assistant", "一", 1000L),
+            TapNestChatTurn(2L, "assistant", "二", 1000L),
+            TapNestChatTurn(3L, "assistant", "三", 1500L)
+        )
+        assertEquals(2, TapNestConversationPolicy.countGeneratedReplies(turns))
+    }
+
     @Test fun presetOnlyHistoryRequiresNoPaidSummary() {
         val state = TapNestMemoryState(turns = (1L..40L).map {
             turn(it, "assistant", "预设$it", "bubble")

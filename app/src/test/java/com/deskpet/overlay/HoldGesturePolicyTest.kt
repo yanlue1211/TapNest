@@ -15,7 +15,7 @@ class HoldGesturePolicyTest {
     @Test fun shortTapIsNotHold() = assertEquals(
         HoldGesturePolicy.Action.NONE, HoldGesturePolicy.action(999, false, false))
 
-    @Test fun oneToFiveSecondsOpensOutfitOnly() {
+    @Test fun oneToFiveSecondsOpensWardrobeOrInteractionMenu() {
         assertEquals(HoldGesturePolicy.Action.MENU,
             HoldGesturePolicy.action(1000, false, false))
         assertEquals(HoldGesturePolicy.Action.MENU,
