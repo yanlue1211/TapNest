@@ -148,12 +148,12 @@ internal class TapNestAiEngine(private val store: TapNestAiStore) {
         // history retention setting. Already-summarized recent turns may remain
         // visible as raw context, but the sequence waterline prevents re-summary.
         val eligible = TapNestConversationPolicy.unsummarized(state, upperSequence)
-        // Only actual model generations trigger automatic summarization.
-        // One generation containing several spoken bubbles still counts ONCE.
-        // Interactions/user messages remain context in the eventual summary,
-        // but neither those nor fixed preset/reminder lines consume the quota.
-        val generatedReplies = TapNestConversationPolicy.countGeneratedReplies(eligible)
-        if (eligible.isEmpty() || (!force && generatedReplies < options.summarizeEvery)) return false
+        // Count real model-written MESSAGES, not model requests: three AI
+        // bubbles from one API call count three. User messages and objective
+        // events remain summary context but do not spend the character quota.
+        // Fixed presets and reminder messages were filtered out above.
+        val generatedMessages = TapNestConversationPolicy.countGeneratedMessages(eligible)
+        if (eligible.isEmpty() || (!force && generatedMessages < options.summarizeEvery)) return false
         // Do not clear any older turns until the configured summary API has succeeded.
         val summaryApi = if (
             settings.summary.baseUrl.isBlank() &&
