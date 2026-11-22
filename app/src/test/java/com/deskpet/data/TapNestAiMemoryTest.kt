@@ -53,7 +53,7 @@ class TapNestAiMemoryTest {
         }
     }
 
-    @Test fun eventsAndPetBubblesShareHistoryWithoutBeingMislabelled() {
+    @Test fun eventsRemainVisibleToModelButPresetBubblesStayLocalOnly() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val store = TapNestAiStore(context)
         val id = "aitest_" + UUID.randomUUID().toString().replace("-", "")
@@ -63,10 +63,13 @@ class TapNestAiMemoryTest {
             store.appendTurn(id, "user", "连续戳动三次", origin = "event")
             store.appendTurn(id, "assistant", "别戳了啦", origin = "bubble")
             val turns = store.getMemory(id).turns
+            // Physical activity history still shows the user's fixed speech.
             assertEquals(listOf("chat", "chat", "event", "bubble"), turns.map { it.origin })
             val model = TapNestAiPrompt.history(TapNestAiSettings(), turns)
+            assertEquals(3, model.size)
+            assertEquals(listOf("user", "assistant", "user"), model.map { it.first })
             assertTrue(model[2].second.contains("并非用户亲口说的话"))
-            assertTrue(model[3].second.contains("桌宠曾经说过的固定台词"))
+            assertTrue(model.none { it.second.contains("别戳了啦") })
         } finally { store.delete(id) }
     }
 
