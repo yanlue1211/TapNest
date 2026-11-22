@@ -32,16 +32,14 @@ internal object TapNestConversationPolicy {
     }
 
     /**
-     * The AUTO summary interval measures model-generated turns, not raw rows.
-     * One request with several AI bubbles counts once. Prior backups have no
-     * replyId: messages saved together share the same atMillis timestamp.
+     * AUTO summary measures real model-authored chat MESSAGES, not API calls.
+     * When a single model response produces three visible bubbles, count 3.
+     * The fixed dialogue and scheduled reminder lines never count.
+     * replyId remains useful metadata, but does NOT reduce message count.
      */
-    fun countGeneratedReplies(turns: List<TapNestChatTurn>): Int =
-        turns.asSequence()
-            .filter { it.role == "assistant" && it.origin == "chat" }
-            .map { if (it.replyId.isNotBlank()) it.replyId else "legacy-${it.atMillis}" }
-            .distinct()
-            .count()
+    fun countGeneratedMessages(turns: List<TapNestChatTurn>): Int =
+        turns.count { it.role == "assistant" && it.origin == "chat" &&
+            !isFixedSpeech(it) }
 
     fun lastRealSequence(state: TapNestMemoryState): Long =
         modelContext(state.turns).lastOrNull()?.sequence ?: state.lastSummarizedSequence

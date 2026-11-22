@@ -52,7 +52,7 @@ class TapNestConversationPolicyTest {
         assertTrue(TapNestConversationPolicy.unsummarized(state, 11L).isEmpty())
     }
 
-    @Test fun autoSummaryCountsOnlyCompletedGenerationsAndOneBatchOnce() {
+    @Test fun autoSummaryCountsEachGeneratedBubbleButNoPresetsOrEvents() {
         val turns = listOf(
             turn(1L, "user", "普通问题", "chat"),
             turn(2L, "assistant", "预设一句", "bubble"),
@@ -64,21 +64,33 @@ class TapNestConversationPolicyTest {
             TapNestChatTurn(8L, "assistant", "下一轮回复", 9000L, replyId = "replyB"),
             turn(9L, "user", "现在可以自然地和用户主动说一句话。", "event")
         )
-        assertEquals(2, TapNestConversationPolicy.countGeneratedReplies(turns))
+        assertEquals(3, TapNestConversationPolicy.countGeneratedMessages(turns))
         assertEquals(listOf(1L, 4L, 5L, 6L, 7L, 8L),
             TapNestConversationPolicy.modelContext(turns).map { it.sequence })
         val state = TapNestMemoryState(turns = turns)
-        assertEquals(2, TapNestConversationPolicy.countGeneratedReplies(
+        assertEquals(3, TapNestConversationPolicy.countGeneratedMessages(
             TapNestConversationPolicy.unsummarized(state)))
     }
 
-    @Test fun legacyMultiBubbleIsGroupedBySameSavedTimestamp() {
+    @Test fun legacySameTimestampAiBubblesAreStillSeparateMessages() {
         val turns = listOf(
             TapNestChatTurn(1L, "assistant", "一", 1000L),
             TapNestChatTurn(2L, "assistant", "二", 1000L),
             TapNestChatTurn(3L, "assistant", "三", 1500L)
         )
-        assertEquals(2, TapNestConversationPolicy.countGeneratedReplies(turns))
+        assertEquals(3, TapNestConversationPolicy.countGeneratedMessages(turns))
+    }
+
+    @Test fun eightyFixedPhrasesDoNotConsumeTheTwentyRealMessageQuota() {
+        val turns = (1L..80L).map { turn(it, "assistant", "戳动预设", "bubble") } +
+            (81L..94L).map { turn(it, "assistant", "角色真正说的话", "chat") } +
+            (95L..120L).map { turn(it, "assistant", "定时提醒文案", "reminder") }
+        assertEquals(14, TapNestConversationPolicy.countGeneratedMessages(
+            TapNestConversationPolicy.modelContext(turns)))
+        val twenty = turns +
+            (121L..126L).map { turn(it, "assistant", "角色自己生成的第${it}条", "chat") }
+        assertEquals(20, TapNestConversationPolicy.countGeneratedMessages(
+            TapNestConversationPolicy.unsummarized(TapNestMemoryState(turns = twenty))))
     }
 
     @Test fun presetOnlyHistoryRequiresNoPaidSummary() {

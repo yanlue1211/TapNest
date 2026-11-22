@@ -321,8 +321,8 @@ fun TapNestAiSettingsPanel(petId: String) {
             Button(onClick = { saveManualMemory(null, newMemory) },
                 enabled = !memoryBusy && newMemory.isNotBlank()) { Text("＋ 加入记忆库") }
             HorizontalDivider()
-            NestSection("自动总结与召回", "每N次真正的角色模型回复才触发一次自动记忆整理（同一轮多气泡只算一次）。固定台词、定时提醒、手动输入和互动事件不算次数；仍可作为真实对话上下文整理。召回记忆带上原对话时间和整理时间。")
-            AiNumber("每多少次真正的模型回复总结一次（2～200）", settings.memory.summarizeEvery, 2..200) {
+            NestSection("自动总结与召回", "每N条角色真实生成的消息触发一次自动记忆整理：同一轮连发3个气泡算3条。提前设定的固定台词、定时提醒不计数也不进入记忆提取；你发的消息和客观互动事件可作为总结内容，但不占角色消息条数。")
+            AiNumber("每多少条角色真实消息总结一次（2～200）", settings.memory.summarizeEvery, 2..200) {
                 settings = settings.copy(memory = settings.memory.copy(summarizeEvery = it))
             }
             AiNumber("保留多少条最近真实聊天（0～200）", settings.memory.keepRecent, 0..200) {
@@ -338,7 +338,7 @@ fun TapNestAiSettingsPanel(petId: String) {
                 style = MaterialTheme.typography.bodySmall)
             HorizontalDivider()
             NestSection("📦 手动整理未总结记录", "不必等达到自动阈值。一次处理目前所有未总结原话；长对话会分批总结，保存成功一批才清理对应的旧消息。")
-            Text("待整理真实聊天 ${com.deskpet.data.TapNestConversationPolicy.unsummarized(state).size} 条，其中模型回复 ${com.deskpet.data.TapNestConversationPolicy.countGeneratedReplies(com.deskpet.data.TapNestConversationPolicy.unsummarized(state))} 次；固定文案不计入。",
+            Text("待整理真实聊天 ${com.deskpet.data.TapNestConversationPolicy.unsummarized(state).size} 条，其中角色真实消息 ${com.deskpet.data.TapNestConversationPolicy.countGeneratedMessages(com.deskpet.data.TapNestConversationPolicy.unsummarized(state))} 条；固定文案不计入。",
                 style = MaterialTheme.typography.bodySmall)
             AiNumber("这次总结后保留最近 X 条原始消息（0～200）",
                 manualKeepRecent, 0..200) {

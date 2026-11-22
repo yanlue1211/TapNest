@@ -79,7 +79,7 @@ data class TapNestChatTurn(
     val atMillis: Long,
     /** chat=real conversation; event=interaction; bubble/reminder=user-defined local text. */
     val origin: String = "chat",
-    /** One model API answer can contain multiple visible messages; count it once for auto summary. */
+    /** Groups a single API response's bubbles; summary counts each message separately. */
     val replyId: String = ""
 )
 

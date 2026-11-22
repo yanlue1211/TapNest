@@ -132,7 +132,7 @@ class TapNestAiMemoryTest {
             val generated = store.getMemory(id).turns.filter { it.role == "assistant" }
             assertEquals(1, generated.map { it.replyId }.distinct().size)
             assertTrue(generated[0].replyId.isNotBlank())
-            assertEquals(1, TapNestConversationPolicy.countGeneratedReplies(generated))
+            assertEquals(3, TapNestConversationPolicy.countGeneratedMessages(generated))
             store.completeSummary(id, 4L, "我和言略聊了早饭。",
                 sourceStartMillis = 1000L, sourceEndMillis = 2000L)
             val note = store.getMemory(id).memories.single()
