@@ -55,7 +55,10 @@ internal class TapNestAiEngine(private val store: TapNestAiStore) {
         val instruction = TapNestAiPrompt.build(settings, notes, message) +
             if (bubbleFormat) "\n\n" + TapNestAiBubbleFormat.systemInstruction else ""
         var contextChars = 0
-        val history = memoryBeforeReply.turns
+        // Fixed speeches are user-written local presets, not model dialogue.
+        // Filter BEFORE takeLast so hundreds of taps cannot squeeze real
+        // conversation out of the model's recent history window.
+        val history = TapNestConversationPolicy.modelContext(memoryBeforeReply.turns)
             .takeLast(options.keepRecent.coerceIn(1, 80))
             .asReversed().takeWhile {
                 contextChars += it.content.length
@@ -101,9 +104,13 @@ internal class TapNestAiEngine(private val store: TapNestAiStore) {
             // Snapshot the boundary at button press. New messages arriving later
             // remain unsummarized and cannot keep a paid loop running forever.
             val initial = store.getMemory(id)
-            val boundary = initial.turns.lastOrNull()?.sequence ?: initial.lastSummarizedSequence
+            // Preset-only rows are visual chat activity and never cost a
+            // summary API call or keep the manual loop running forever.
+            val boundary = TapNestConversationPolicy.lastRealSequence(initial)
             var batches = 0
-            while (store.getMemory(id).lastSummarizedSequence < boundary) {
+            while (TapNestConversationPolicy.unsummarized(
+                store.getMemory(id), boundary
+            ).isNotEmpty()) {
                 val before = store.getMemory(id)
                 val result = summarizeOneBatch(
                     id, force = true, keepRecentOverride = safeKeep, upperSequence = boundary
@@ -133,10 +140,7 @@ internal class TapNestAiEngine(private val store: TapNestAiStore) {
         // The summary threshold counts NEW messages, independent of the raw
         // history retention setting. Already-summarized recent turns may remain
         // visible as raw context, but the sequence waterline prevents re-summary.
-        val eligible = state.turns.filter {
-            it.sequence > state.lastSummarizedSequence &&
-                (upperSequence == null || it.sequence <= upperSequence)
-        }
+        val eligible = TapNestConversationPolicy.unsummarized(state, upperSequence)
         if (eligible.isEmpty() || (!force && eligible.size < options.summarizeEvery)) return false
         // Do not clear any older turns until the configured summary API has succeeded.
         val summaryApi = if (

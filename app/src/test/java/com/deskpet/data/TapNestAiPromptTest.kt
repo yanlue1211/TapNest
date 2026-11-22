@@ -32,6 +32,21 @@ class TapNestAiPromptTest {
         assertTrue(hit.contains("喜欢玩飞盘"))
     }
 
+    @Test fun fixedPresetAssistantRowsNeverBecomeAiHistory() {
+        val settings = TapNestAiSettings(showHistoryTimestamps = false)
+        val data = listOf(
+            TapNestChatTurn(1L, "user", "早上好", 1000L),
+            TapNestChatTurn(2L, "assistant", "我在这里～", 2000L, origin = "bubble"),
+            TapNestChatTurn(3L, "user", "用户刚刚戳动", 3000L, origin = "event"),
+            TapNestChatTurn(4L, "assistant", "今天要出门啦", 4000L),
+            TapNestChatTurn(5L, "assistant", "嘿嘿，戳到我啦", 5000L, origin = "bubble")
+        )
+        val messages = TapNestAiPrompt.history(settings, data, zone)
+        assertEquals(listOf("早上好", "【桌宠交互或主动发言事件，并非用户亲口说的话】用户刚刚戳动",
+            "今天要出门啦"), messages.map { it.second })
+        assertEquals(listOf("user", "user", "assistant"), messages.map { it.first })
+    }
+
     @Test fun timeAndTimestampSwitchesIndependent() {
         val turn = TapNestChatTurn(1L, "user", "早安", 0L)
         val s = TapNestAiSettings(timeAwareness = true, showHistoryTimestamps = true)

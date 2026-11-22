@@ -32,6 +32,15 @@ import java.util.Locale
 internal fun TapNestAiChatPanel(petId: String, settings: TapNestAiSettings) {
     val context = LocalContext.current
     val store = remember(context) { TapNestAiStore(context) }
+    val petRepository = remember(context) {
+        (context.applicationContext as com.deskpet.DeskPetApp).petRepository
+    }
+    val pets by remember(petRepository) { petRepository.getAllPets() }
+        .collectAsState(initial = emptyList())
+    // displayName is the user's actual name for this pet, never its internal ID.
+    // Observe changes live so later renames are also reflected in the chat.
+    val charName = pets.firstOrNull { it.id == petId }?.displayName
+        ?.trim()?.takeIf { it.isNotEmpty() } ?: "小伙伴"
     val scope = rememberCoroutineScope()
     var state by remember(petId) { mutableStateOf(store.getMemory(petId)) }
     var draft by remember(petId) { mutableStateOf("") }
@@ -73,7 +82,7 @@ internal fun TapNestAiChatPanel(petId: String, settings: TapNestAiSettings) {
         }
     }
 
-    NestSection("💬 日常聊天", "桌面气泡、主动发言和文字聊天都会留在这里；两边共用同一份本地记忆。")
+    NestSection("💬 日常聊天", "和角色真实产生的 AI 回复参与上下文与记忆整理；固定台词仅作为本地显示记录，不代表角色即时回复。")
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(22.dp),
@@ -83,7 +92,7 @@ internal fun TapNestAiChatPanel(petId: String, settings: TapNestAiSettings) {
         Column(Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("🐾 和小伙伴的聊天", fontWeight = FontWeight.SemiBold,
+                Text("🐾 和${charName}的聊天", fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f), color = Color(0xFF365F47))
                 Text("${state.turns.size} 条", style = MaterialTheme.typography.labelSmall,
                     color = Color(0xFF658A73))
@@ -129,7 +138,7 @@ internal fun TapNestAiChatPanel(petId: String, settings: TapNestAiSettings) {
                             }
                             Spacer(Modifier.height(4.dp))
                         }
-                        TapNestChatBubble(turn, clock, settings.showHistoryTimestamps)
+                        TapNestChatBubble(turn, clock, settings.showHistoryTimestamps, charName)
                     }
                 }
             }
@@ -150,7 +159,7 @@ internal fun TapNestAiChatPanel(petId: String, settings: TapNestAiSettings) {
                     modifier = Modifier.weight(1f),
                     shape = RoundedCornerShape(17.dp),
                     minLines = 1, maxLines = 4,
-                    placeholder = { Text("跟小伙伴说点什么…") },
+                    placeholder = { Text("跟${charName}说点什么…") },
                     enabled = !busy
                 )
                 Button(
@@ -204,7 +213,8 @@ internal fun TapNestAiChatPanel(petId: String, settings: TapNestAiSettings) {
 private fun TapNestChatBubble(
     turn: TapNestChatTurn,
     clock: SimpleDateFormat,
-    showTime: Boolean
+    showTime: Boolean,
+    charName: String
 ) {
     val event = turn.origin == "event" || turn.origin == "reminder"
     val self = turn.role == "user" && !event
@@ -219,6 +229,27 @@ private fun TapNestChatBubble(
         turn.content.contains("PLAY") -> "你和桌宠进行了玩耍互动"
         else -> "和桌宠的一次互动"
     } else turn.content
+
+    if (fixed) {
+        // This is a user-configured on-device line, NOT a model response.
+        // Give it its own neutral card rather than an assistant speech bubble.
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Surface(color = Color(0xFFF0F1F1),
+                shape = RoundedCornerShape(14.dp)) {
+                Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text("📌 固定台词 · 不参与 AI 记忆" +
+                        if (showTime) " · " + clock.format(Date(turn.atMillis)) else "",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color(0xFF64756C))
+                    Text(turn.content.take(8000),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color(0xFF52635A))
+                }
+            }
+        }
+        return
+    }
 
     if (event) {
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -241,7 +272,7 @@ private fun TapNestChatBubble(
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                if (!self) Text(if (fixed) "🐾 小伙伴 · 台词" else "🐾 小伙伴",
+                if (!self) Text("🐾 ${charName} · 实时回复",
                     style = MaterialTheme.typography.labelSmall, color = Color(0xFF527A61))
                 if (showTime) Text(clock.format(Date(turn.atMillis)),
                     style = MaterialTheme.typography.labelSmall, color = Color(0xFF8AA294))

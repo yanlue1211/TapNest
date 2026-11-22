@@ -302,7 +302,7 @@ fun TapNestAiSettingsPanel(petId: String) {
         }
         3 -> {
             NestSection("🧠 记忆库", "可以亲手新增、修改、删除长期记忆。修改后旧向量会清空；如果设置了硅基流动，会在保存后重新生成语义向量。")
-            Text("已有 ${state.memories.size} 条记忆；已向量化 ${state.memories.count { it.vector.isNotEmpty() }} 条。原始聊天 ${state.turns.size} 条。",
+            Text("已有 ${state.memories.size} 条记忆；已向量化 ${state.memories.count { it.vector.isNotEmpty() }} 条。真实聊天 ${com.deskpet.data.TapNestConversationPolicy.modelContext(state.turns).size} 条；固定台词 ${state.turns.count { com.deskpet.data.TapNestConversationPolicy.isFixedSpeech(it) }} 条（仅显示）。",
                 style = MaterialTheme.typography.bodySmall)
             OutlinedTextField(
                 value = newMemory,
@@ -313,11 +313,11 @@ fun TapNestAiSettingsPanel(petId: String) {
             Button(onClick = { saveManualMemory(null, newMemory) },
                 enabled = !memoryBusy && newMemory.isNotBlank()) { Text("＋ 加入记忆库") }
             HorizontalDivider()
-            NestSection("自动总结与召回", "保留最近原话，自动整理；每轮默认最近五条长期记忆加向量召回十条。")
+            NestSection("自动总结与召回", "只根据真实聊天与互动整理记忆，预设台词不参与总结、不计入自动总结阈值；每轮默认最近五条长期记忆加向量召回十条。")
             AiNumber("多少条新聊天总结一次（2～200）", settings.memory.summarizeEvery, 2..200) {
                 settings = settings.copy(memory = settings.memory.copy(summarizeEvery = it))
             }
-            AiNumber("保留多少条最近原始聊天（0～200）", settings.memory.keepRecent, 0..200) {
+            AiNumber("保留多少条最近真实聊天（0～200）", settings.memory.keepRecent, 0..200) {
                 settings = settings.copy(memory = settings.memory.copy(keepRecent = it))
             }
             AiNumber("每轮注入最近长期记忆（默认 5）", settings.memory.latestMemories, 0..20) {
@@ -326,11 +326,11 @@ fun TapNestAiSettingsPanel(petId: String) {
             AiNumber("语义向量召回条数（默认 10）", settings.memory.vectorRecall, 0..30) {
                 settings = settings.copy(memory = settings.memory.copy(vectorRecall = it))
             }
-            Text("自动总结不依赖保留原话的数量；总结失败不会删除未整理的聊天。手动记忆不会被自动总结覆盖。",
+            Text("固定台词仅留在本地显示，不当作角色真实发言；旧版已经总结进长期记忆的台词不会自动删除，可手动检查。总结失败不会删除未整理的聊天。",
                 style = MaterialTheme.typography.bodySmall)
             HorizontalDivider()
             NestSection("📦 手动整理未总结记录", "不必等达到自动阈值。一次处理目前所有未总结原话；长对话会分批总结，保存成功一批才清理对应的旧消息。")
-            Text("待总结 ${state.turns.count { it.sequence > state.lastSummarizedSequence }} 条消息；完成后会保留最近指定数量的原始聊天。",
+            Text("待总结 ${com.deskpet.data.TapNestConversationPolicy.unsummarized(state).size} 条真实消息（固定台词不计算）；完成后按设置保留最近的真实聊天。",
                 style = MaterialTheme.typography.bodySmall)
             AiNumber("这次总结后保留最近 X 条原始消息（0～200）",
                 manualKeepRecent, 0..200) {
@@ -338,7 +338,7 @@ fun TapNestAiSettingsPanel(petId: String) {
             }
             Button(
                 enabled = !manualSummarizing &&
-                    state.turns.any { it.sequence > state.lastSummarizedSequence },
+                    com.deskpet.data.TapNestConversationPolicy.unsummarized(state).isNotEmpty(),
                 modifier = Modifier.fillMaxWidth(),
                 onClick = { manualConfirm = true }
             ) { Text(if (manualSummarizing) "正在整理…" else "🧠 手动总结当前全部未整理聊天") }
@@ -346,11 +346,11 @@ fun TapNestAiSettingsPanel(petId: String) {
                 Text(manualProgress, style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary)
             if (manualConfirm) {
-                val count = state.turns.count { it.sequence > state.lastSummarizedSequence }
+                val count = com.deskpet.data.TapNestConversationPolicy.unsummarized(state).size
                 AlertDialog(
                     onDismissRequest = { manualConfirm = false },
                     title = { Text("整理未总结聊天？") },
-                    text = { Text("目前有 ${count} 条未总结消息。会按需分批调用记忆总结 API，可能产生费用。每批成功才清理旧聊天；本次保留最近 ${manualKeepRecent} 条原始消息。") },
+                    text = { Text("目前有 ${count} 条未总结的真实消息，固定台词不纳入。会按需分批调用记忆总结 API，可能产生费用。每批成功才清理旧聊天；本次保留最近 ${manualKeepRecent} 条真实聊天。") },
                     confirmButton = {
                         TextButton(onClick = {
                             manualConfirm = false
@@ -371,7 +371,7 @@ fun TapNestAiSettingsPanel(petId: String) {
                                     }
                                     refresh()
                                     manualProgress = if (result.batches == 0) "没有待整理消息。"
-                                    else "✅ 已整理完毕，成功保存 ${result.batches} 批长期记忆。本次保留最近 ${keep} 条原话。"
+                                    else "✅ 已整理完毕，成功保存 ${result.batches} 批长期记忆。本次保留最近 ${keep} 条真实原话。"
                                 } catch (e: CancellationException) { throw e }
                                 catch (e: Exception) {
                                     refresh()
