@@ -57,6 +57,54 @@ class TapNestMotionV2Test {
         assertEquals(0, TapNestLayerActions.flightTopInset(rig.copy(layers = listOf(hat.copy(tapShake = false)))))
     }
 
+    @Test fun sharedBoneTapDoesNotResetContinuousSpringOrChangeItsRange() {
+        val commonBones = listOf(
+            TapNestBonePoint(.5f, .95f), TapNestBonePoint(.55f, .65f),
+            TapNestBonePoint(.60f, .35f), TapNestBonePoint(.68f, .10f))
+        val idleRange = TapNestMotionPlane(enabled = true, negativeLimit = 0f, positiveLimit = 18f)
+        val layer = ear.copy(
+            bones = commonBones, idleBones = commonBones.toList(), tapBones = commonBones.toList(),
+            idleSwing = true, idleFlexibleEnabled = true, swingMode = TapNestSwingMode.SPRING,
+            springVersion = 2, shapePreservation = .8f, idlePlane = idleRange,
+            tapPlane = TapNestMotionPlane(enabled = false),
+            tapFlexible = TapNestImpulse(enabled = true, amplitude = 32f, durationMs = 680L))
+        assertTrue(TapNestLayerActions.hasSharedContinuousFlexibleAction(layer))
+        val control = TapNestSpringChain()
+        val animated = TapNestSpringChain()
+        for (time in 0L..462L step 33L) {
+            control.step(layer, time)
+            animated.step(TapNestLayerActions.skinForAction(layer, listOf(layer), time, -10000L), time)
+        }
+        // The independent tap plane must NOT replace the continuous spring's range.
+        for (time in 495L..1188L step 33L) {
+            val touchAge = time - 495L
+            val skinned = TapNestLayerActions.skinForAction(layer, listOf(layer), time, touchAge)
+            assertEquals(idleRange, skinned.idlePlane)
+            assertEquals(commonBones, skinned.bones)
+            assertArrayEquals(control.step(layer, time), animated.step(skinned, time), .0001f)
+            val impulseActive = touchAge in 0 until TapNestLayerActions.tapMotionDuration(layer)
+            val drive = TapNestLayerActions.meshAngleDriveAmplitude(
+                skinned, listOf(layer), time, touchAge, impulseActive)
+            assertEquals(0f, drive, .0001f)
+        }
+    }
+
+    @Test fun sharedBoneFlickIsAdditiveAndReturnsSmoothlyToMovingIdlePose() {
+        val bones = ear.bones
+        val moving = ear.copy(idleSwing = true, idleFlexibleEnabled = true,
+            tapBones = bones.toList(), idleBones = bones.toList(),
+            tapFlexible = TapNestImpulse(enabled = true, amplitude = 32f,
+                speed = 5f, count = 2, durationMs = 680L))
+        val idle = floatArrayOf(2f, 3f, -1f)
+        val atStart = TapNestLayerActions.jointAngles(moving, listOf(moving), 0L, 0L, idle)!!
+        val beforeTap = TapNestLayerActions.jointAngles(moving, listOf(moving), 0L, -10000L, idle)!!
+        val duringTap = TapNestLayerActions.jointAngles(moving, listOf(moving), 300L, 300L, idle)!!
+        val atEnd = TapNestLayerActions.jointAngles(moving, listOf(moving), 680L, 680L, idle)!!
+        assertArrayEquals(beforeTap, atStart, .0001f)
+        assertArrayEquals(beforeTap, atEnd, .0001f)
+        assertTrue(duringTap.zip(idle.toList()).any { (a, b) -> abs(a - b) > 1f })
+    }
+
     @Test fun changingUnrelatedSettingsDoesNotResetSpringHistory() {
         val layer = ear.copy(idleSwing = true, swingMode = TapNestSwingMode.SPRING)
         val a = TapNestSpringChain(); val b = TapNestSpringChain()

@@ -63,6 +63,58 @@ object TapNestLayerActions {
         return TapNestPose(x = amount * kotlin.math.cos(radians).toFloat(), y = amount * kotlin.math.sin(radians).toFloat())
     }
 
+    /**
+     * A tap or timed flick is an ADDITIVE impulse when it uses the same skeleton
+     * as an already-running continuous sway. Keep the idle motor's angle plane,
+     * geometry and spring state instead of briefly substituting action settings.
+     * Independent action bones are intentionally left on their previous path.
+     */
+    private fun sharesIdleSkeleton(layer: TapNestLayer, tap: Boolean): Boolean {
+        if (!layer.idleSwing || !layer.idleFlexibleEnabled ||
+            (layer.idleBones ?: layer.bones).size !in 2..8) return false
+        val points = if (tap) layer.tapBones ?: layer.bones else layer.periodicBones ?: layer.bones
+        val chains = if (tap) layer.tapBoneChains ?: layer.boneChains else layer.periodicBoneChains ?: layer.boneChains
+        val region = if (tap) layer.tapBoneRegion ?: layer.boneRegion else layer.periodicBoneRegion ?: layer.boneRegion
+        return points == (layer.idleBones ?: layer.bones) &&
+            chains == (layer.idleBoneChains ?: layer.boneChains) &&
+            region == (layer.idleBoneRegion ?: layer.boneRegion)
+    }
+
+    fun hasSharedContinuousFlexibleAction(layer: TapNestLayer): Boolean =
+        (layer.interactionConfigured && layer.tapShake && layer.tapFlexible.enabled &&
+            sharesIdleSkeleton(layer, tap = true)) ||
+        (layer.interactionConfigured && layer.periodicEnabled &&
+            layer.periodicAction == TapNestPeriodicAction.SHAKE &&
+            layer.periodicFlexible.enabled && sharesIdleSkeleton(layer, tap = false))
+
+    fun sharedContinuousPulse(layer: TapNestLayer, layers: List<TapNestLayer>,
+                              sceneMs: Long, touchMs: Long): Boolean {
+        if (!layer.interactionConfigured) return false
+        if (layer.tapShake && layer.tapFlexible.enabled &&
+            touchMs in 0 until tapMotionDuration(layer))
+            return sharesIdleSkeleton(layer, tap = true)
+        return layer.periodicEnabled && layer.periodicFlexible.enabled &&
+            layer.periodicAction == TapNestPeriodicAction.SHAKE &&
+            touchMs >= 1800L && periodicElapsed(layer, layers, sceneMs) != null &&
+            sharesIdleSkeleton(layer, tap = false)
+    }
+
+    /**
+     * An idle spring has already been range-limited by its own motor. During
+     * a shared-bone flick, never suddenly switch to (idle peak + tap peak)
+     * as the mesh's divisor: that visually straightens the tail at tap-down.
+     */
+    fun meshAngleDriveAmplitude(layer: TapNestLayer, layers: List<TapNestLayer>,
+                                sceneMs: Long, touchMs: Long,
+                                impulseActive: Boolean): Float {
+        if (layer.idleSwing && layer.idleFlexibleEnabled &&
+            layer.swingMode == TapNestSwingMode.SPRING &&
+            layer.idlePlane.enabled && !layer.idlePlane.linear &&
+            (!impulseActive || sharedContinuousPulse(layer, layers, sceneMs, touchMs)))
+            return 0f
+        return activeFlexibleDriveAmplitude(layer, layers, sceneMs, touchMs)
+    }
+
     fun skinForAction(layer: TapNestLayer, layers: List<TapNestLayer>, sceneMs: Long, touchMs: Long): TapNestLayer {
         val points = when {
             layer.tapShake && layer.tapFlexible.enabled && touchMs in 0 until tapMotionDuration(layer) -> layer.tapBones
@@ -71,6 +123,8 @@ object TapNestLayerActions {
             else -> layer.idleBones
         } ?: layer.bones
         val plane = when {
+            // The idle motor must not reset when a matching-bone flick starts or ends.
+            sharedContinuousPulse(layer, layers, sceneMs, touchMs) -> layer.idlePlane
             layer.tapShake && layer.tapFlexible.enabled && touchMs in 0 until tapMotionDuration(layer) -> layer.tapPlane
             layer.periodicEnabled && layer.periodicFlexible.enabled && touchMs >= 1800L && periodicElapsed(layer, layers, sceneMs) != null -> layer.periodicPlane
             else -> layer.idlePlane

@@ -313,7 +313,9 @@ class LayeredPetPlayer private constructor(
             // Alternate frames inherit their default owner's bone skinning
             // as well as the parent transform; changing a frame must not freeze
             // the wing/tail while its idle spring continues to run.
-            val skinLayer = TapNestLayerActions.skinForAction(TapNestClothing.skinOwner(layer, nodes), rig.layers, now - launchedAtMs, elapsed)
+            val motionOwner = TapNestClothing.skinOwner(layer, nodes)
+            val skinLayer = TapNestLayerActions.skinForAction(motionOwner, rig.layers, now - launchedAtMs, elapsed)
+            val sharedFlick = TapNestLayerActions.sharedContinuousPulse(motionOwner, rig.layers, now - launchedAtMs, elapsed)
             val spring = skinLayer.idleSwing && skinLayer.idleFlexibleEnabled && skinLayer.bones.size >= 2 &&
                 skinLayer.swingMode == TapNestSwingMode.SPRING
             val mesh = if (spring) TapNestFlexibleMesh.SPRING_GRID else TapNestFlexibleMesh.GRID
@@ -329,7 +331,9 @@ class LayeredPetPlayer private constructor(
                 if (!held && !reacting) TapNestLayerActions.jointAngles(child, rig.layers, now - launchedAtMs, elapsed, idle) else null
             }
             val impulseActive = jointAngles !== idleAngles
-            if (spring && skinLayer.boneChains.isEmpty() && skinLayer.boneRegion == TapNestBoneRegion() && !impulseActive && !skinLayer.idlePlane.enabled && skinLayer.shapePreservation >= 0.999f &&
+            if (spring && skinLayer.boneChains.isEmpty() && skinLayer.boneRegion == TapNestBoneRegion() && !impulseActive &&
+                !TapNestLayerActions.hasSharedContinuousFlexibleAction(motionOwner) &&
+                !skinLayer.idlePlane.enabled && skinLayer.shapePreservation >= 0.999f &&
                 skinLayer.bones.all { it.swingDirection == TapNestBoneSwingDirection.AUTO } &&
                 jointAngles != null && jointAngles.isNotEmpty()) {
                 // True rigid mode: draw the intact bitmap instead of running it
@@ -343,14 +347,13 @@ class LayeredPetPlayer private constructor(
                 canvas.restore()
             } else {
                 val flexible = if (held) null else TapNestFlexibleMesh.vertices(
-                    if (impulseActive) skinLayer.copy(shapePreservation = 0f) else skinLayer, drawSize.first, drawSize.second, now - launchedAtMs, mesh, jointAngles, extraAngles,
+                    if (impulseActive && !sharedFlick) skinLayer.copy(shapePreservation = 0f) else skinLayer,
+                    drawSize.first, drawSize.second, now - launchedAtMs, mesh, jointAngles, extraAngles,
                     // The spring motor already respects the configured angle
                     // window. Never divide its bounded output by the original
                     // overlarge slider amplitude a SECOND time in the mesh.
-                    angleDriveAmplitude = if (spring && !impulseActive &&
-                        skinLayer.idlePlane.enabled && !skinLayer.idlePlane.linear) 0f
-                    else TapNestLayerActions.activeFlexibleDriveAmplitude(
-                        skinLayer, rig.layers, now - launchedAtMs, elapsed)
+                    angleDriveAmplitude = TapNestLayerActions.meshAngleDriveAmplitude(
+                        skinLayer, rig.layers, now - launchedAtMs, elapsed, impulseActive)
                 )
                 if (flexible != null) {
                     canvas.drawBitmapMesh(picture, mesh, mesh, flexible, 0, null, 0, paint)
