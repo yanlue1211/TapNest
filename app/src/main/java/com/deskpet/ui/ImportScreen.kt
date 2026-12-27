@@ -185,42 +185,17 @@ fun ImportScreen(
             ) { onCreateLayered() }
             Spacer(Modifier.height(12.dp))
 
-            ImportOption(
-                icon = "🌸",
-                title = "导入 Live2D 模型",
-                subtitle = "独立模式 · 选择完整模型 ZIP（model3.json / moc3 / 贴图 / 动作）",
-                filled = false,
-                enabled = !isImporting
-            ) { live2dLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) }
-            Spacer(Modifier.height(12.dp))
-
-            ImportOption(
-                icon = "🌱",
-                title = "自绘 PNG（无需分层）",
-                subtitle = "从手机导入透明背景 PNG，点击会弹跳",
-                filled = false,
-                enabled = !isImporting
-            ) { pngLauncher.launch(arrayOf("image/png")) }
-            Spacer(Modifier.height(12.dp))
-
-            ImportOption(
-                icon = "🎨",
-                title = "Codex Pet 素材包",
-                subtitle = "标准 .zip（含 pet.json），支持 9 种动画",
-                filled = false,
-                enabled = !isImporting
-            ) { codexPetLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) }
-            Spacer(Modifier.height(12.dp))
-
-            ImportOption(
-                icon = "📷",
-                title = "GIF 动图",
-                subtitle = "任何 .gif 文件，即导即用",
-                filled = false,
-                enabled = !isImporting
-            ) { gifLauncher.launch(arrayOf("image/gif", "application/octet-stream")) }
-            Spacer(Modifier.height(12.dp))
-
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                FormatCard("Live2D", "完整模型 ZIP", !isImporting) { live2dLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) }
+                FormatCard("自绘 PNG", "透明背景单图", !isImporting) { pngLauncher.launch(arrayOf("image/png")) }
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                FormatCard("Codex Pet", "含 pet.json 的 ZIP", !isImporting) { codexPetLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) }
+                FormatCard("GIF 动图", "选择本地动图", !isImporting) { gifLauncher.launch(arrayOf("image/gif", "application/octet-stream")) }
+            }
+            Spacer(Modifier.height(10.dp))
+            HorizontalDivider(Modifier.padding(vertical = 8.dp))
             ImportOption(
                 icon = "💾",
                 title = "恢复备份",
@@ -305,6 +280,19 @@ private fun ImportOption(
                 style = MaterialTheme.typography.headlineSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+        }
+    }
+}
+
+@Composable
+private fun RowScope.FormatCard(title: String, detail: String, enabled: Boolean, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Surface(onClick = onClick, enabled = enabled, modifier = Modifier.weight(1f).fillMaxHeight(),
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp), color = colors.surface,
+        border = androidx.compose.foundation.BorderStroke(1.dp, colors.outlineVariant)) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, color = colors.primary)
+            Text(detail, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
         }
     }
 }

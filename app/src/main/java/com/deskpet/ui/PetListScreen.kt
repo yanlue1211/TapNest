@@ -44,6 +44,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -76,7 +77,7 @@ private const val MIN_SCALE_UI = 0.2f
 private const val MAX_SCALE_UI = 5f
 private const val SCALE_STEP = 0.1f
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun PetListScreen(
     petList: List<PetInfo>,
@@ -102,36 +103,22 @@ fun PetListScreen(
     var dialogueTarget by remember { mutableStateOf<String?>(null) }
 
     petList.firstOrNull { it.id == actionTarget }?.let { pet ->
-        AlertDialog(
-            onDismissRequest = { actionTarget = null },
-            title = { Text("${pet.displayName} · 角色操作") },
-            text = { Text("可以继续编辑已有角色，不需要重新导入创建。") },
-            confirmButton = {
-                if (pet.type == PetType.LAYERED)
-                    TextButton(onClick = {
-                        actionTarget = null
-                        onEditLayered(pet)
-                    }) { Text("重新编辑绑骨") }
-                else
-                    TextButton(onClick = {
-                        actionTarget = null
-                        dialogueTarget = pet.id
-                    }) { Text("编辑点击台词") }
-            },
-            dismissButton = {
-                Row {
-                    TextButton(onClick = {
-                        actionTarget = null
-                        onManageCompanion(pet)
-                    }) { Text("💚 伙伴小屋") }
-                    TextButton(onClick = {
-                        actionTarget = null
-                        deleteTarget = pet.id
-                    }) { Text("删除", color = MaterialTheme.colorScheme.error) }
-                    TextButton(onClick = { actionTarget = null }) { Text("取消") }
+        ModalBottomSheet(onDismissRequest = { actionTarget = null }) {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).navigationBarsPadding()) {
+                Text(pet.displayName, style = MaterialTheme.typography.titleLarge)
+                fun close() { actionTarget = null }
+                TextButton({ close(); onManageCompanion(pet) }, Modifier.fillMaxWidth()) { Text("伙伴小屋") }
+                if (pet.type == PetType.LAYERED) {
+                    TextButton({ close(); onEditLayered(pet) }, Modifier.fillMaxWidth()) { Text("重新编辑绑骨") }
+                }
+                TextButton({ close(); dialogueTarget = pet.id }, Modifier.fillMaxWidth()) { Text("编辑点击台词") }
+                TextButton({ close(); onExportPet(pet) }, Modifier.fillMaxWidth()) { Text("导出") }
+                HorizontalDivider()
+                TextButton({ close(); deleteTarget = pet.id }, Modifier.fillMaxWidth()) {
+                    Text("删除伙伴", color = MaterialTheme.colorScheme.error)
                 }
             }
-        )
+        }
     }
 
     petList.firstOrNull { it.id == dialogueTarget }?.let { pet ->
@@ -194,28 +181,26 @@ fun PetListScreen(
     // 竖屏不会双重留白）：横屏时挖孔在左右两侧，只有 statusBarsPadding
     // 挡不住——右缘的收纳坞和网格卡片都会钻进刘海底下（触摸也会被吃掉）
     Box(
-        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).windowInsetsPadding(
+        Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(MaterialTheme.colorScheme.primaryContainer.copy(alpha = .5f), MaterialTheme.colorScheme.background, MaterialTheme.colorScheme.surface))).windowInsetsPadding(
             WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
         )
     ) {
         Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp)) {
-            // 顶栏（M3 规范："app bar 最多 1-2 个操作，能不用溢出菜单就不用，
-            // 操作多就放进 toolbar"）：本页所有操作都在底部收纳坞，顶栏零图标
-            // 注意头部不能用 weight：weight 子项在无权重子项之后测量，而下方
-            // 空态 Box(fillMaxSize) 会先吃掉全部高度，头部被压成 0（标题曾因此
-            // 在所有设备上不可见）。剩余空间改由内容区用 weight(1f) 主动认领。
-            NestHero(
-                title = "桌面伙伴",
-                subtitle = if (isLoading) "正在整理你的小小伙伴们…" else if (petList.isEmpty())
-                    "把喜欢的角色带到手机桌面" else
-                    "${petList.size} 位伙伴 · " + if (isOverlayRunning) "正在陪伴" else "等待唤醒",
-                emoji = "🐾",
-                tag = if (isOverlayRunning) "● 正在运行" else "○ 休息中",
-                compact = isLandscape
-            )
+            val selected = petList.firstOrNull { it.id == activePetId }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Embroidery(Modifier.size(if (isLandscape) 40.dp else 60.dp))
+                Spacer(Modifier.width(8.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("桌面伙伴", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                    if (!isLandscape) Text("点点栖   /   TAP NEST", style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary)
+                }
+                StyleButton(selected?.displayName)
+            }
             Spacer(Modifier.height(8.dp))
 
         if (isLoading) {
+            LinearProgressIndicator(Modifier.fillMaxWidth())
             // 磁盘数据尚未读出：保持空白，避免"还没有宠物"空状态在启动瞬间闪现
         } else if (petList.isEmpty()) {
             Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
@@ -228,7 +213,7 @@ fun PetListScreen(
                         Modifier.padding(horizontal = 36.dp, vertical = 30.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Text("🐾", style = MaterialTheme.typography.headlineLarge)
+                        Embroidery(Modifier.size(72.dp), alternate = true)
                         Spacer(Modifier.height(10.dp))
                         Text("还没有小伙伴", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                         Spacer(Modifier.height(4.dp))
@@ -253,7 +238,7 @@ fun PetListScreen(
             }
         } else {
             LazyVerticalGrid(
-                columns = GridCells.Adaptive(minSize = 120.dp),
+                columns = if (isLandscape) GridCells.Adaptive(132.dp) else GridCells.Fixed(2),
                 // 网格先避让导航条，再留收纳坞的高度（坞=12dp 边距+约 44dp 药丸，
                 // 88dp 余量保证最后一行卡片在收纳态不被遮挡）；
                 // 横屏时右缘再留竖坞宽度（展开面板 124dp + 12dp 边距 = 136dp，
@@ -268,6 +253,33 @@ fun PetListScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.fillMaxWidth().weight(1f).navigationBarsPadding()
             ) {
+                item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
+                    Column {
+                        if (selected != null && !isLandscape) {
+                            NestPanel {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    PetScene(selected, Modifier.weight(1f).height(136.dp))
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(Modifier.weight(1.1f)) {
+                                        Text(selected.displayName, style = MaterialTheme.typography.titleMedium,
+                                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(if (isOverlayRunning) "● 正在陪伴" else "○ 休息中",
+                                            color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelSmall)
+                                        Button(if (isOverlayRunning) onStopOverlay else onStartOverlay,
+                                            Modifier.fillMaxWidth(), contentPadding = PaddingValues(6.dp)) {
+                                            Text(if (isOverlayRunning) "暂停陪伴" else "开启陪伴")
+                                        }
+                                        TextButton({ onManageCompanion(selected) }, Modifier.fillMaxWidth()) { Text("伙伴小屋") }
+                                    }
+                                }
+                            }
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("我的伙伴  ·  ${petList.size}", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                            TextButton(onClick = onImportClick) { Text("＋ 添加伙伴") }
+                        }
+                    }
+                }
                 items(petList, key = { it.id }, contentType = { it.type }) { pet ->
                     PetGridCard(
                         pet = pet,
@@ -791,7 +803,7 @@ private fun RowScope.DockAction(icon: androidx.compose.ui.graphics.vector.ImageV
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
 private fun PetGridCard(
     pet: PetInfo,
@@ -803,7 +815,7 @@ private fun PetGridCard(
     onEditDialogue: () -> Unit = {}
 ) {
     val scale by animateFloatAsState(
-        if (isActive) 1.04f else 1f,
+        if (isActive) 1.01f else 1f,
         spring(dampingRatio = 0.6f, stiffness = 400f)
     )
     // 水波纹配色（调研：M3 pressed 态 = 内容色 12% 叠加）：波纹必须跟卡片
@@ -836,7 +848,17 @@ private fun PetGridCard(
                 else MaterialTheme.colorScheme.outlineVariant
         )
     ) {
-        Box(Modifier.fillMaxSize()) {
+        val thread = MaterialTheme.colorScheme.primary.copy(alpha = .36f)
+        Box(Modifier.fillMaxSize().drawBehind {
+            if (isActive) {
+                val pad = 5.dp.toPx()
+                drawRoundRect(thread, androidx.compose.ui.geometry.Offset(pad, pad),
+                    androidx.compose.ui.geometry.Size(size.width - 2*pad, size.height - 2*pad),
+                    androidx.compose.ui.geometry.CornerRadius(19.dp.toPx()),
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.dp.toPx(),
+                        pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx()))))
+            }
+        }) {
             if (isActive) {
                 // 选中徽章：右上角小对勾，不依赖颜色单独传达状态（无障碍）
                 Box(
@@ -890,13 +912,13 @@ private fun PetGridCard(
 }
 
 @Composable
-private fun PetPreview(pet: PetInfo) {
-    var thumb by remember { mutableStateOf<Bitmap?>(null) }
-    LaunchedEffect(pet.spritesheetPath, pet.revision) {
+internal fun PetPreview(pet: PetInfo) {
+    var thumb by remember(pet.id, pet.revision) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(pet.id, pet.spritesheetPath, pet.revision) {
         thumb = withContext(Dispatchers.IO) {
             when (pet.type) {
                 PetType.CODEX_PET -> loadOrCreateThumb(pet)
-                PetType.PNG -> {
+                PetType.PNG, PetType.GIF -> {
                     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                     BitmapFactory.decodeFile(pet.spritesheetPath, bounds)
                     if (bounds.outWidth <= 0 || bounds.outHeight <= 0) null
@@ -909,18 +931,18 @@ private fun PetPreview(pet: PetInfo) {
                 }
                 PetType.LAYERED -> loadLayeredThumb(pet)
                 PetType.LIVE2D -> null // WebGL-only; do not decode a .moc3 as PNG.
-                PetType.GIF -> null
             }
         }
     }
     if (thumb != null) Image(thumb!!.asImageBitmap(), pet.displayName, Modifier.fillMaxSize(0.75f), contentScale = ContentScale.Fit)
     else Text(when (pet.type) {
-        PetType.LIVE2D -> "🌸"
+        PetType.LIVE2D -> "Live2D"
         PetType.CODEX_PET -> "🎨"
         else -> "📷"
-    }, style = MaterialTheme.typography.headlineMedium)
+    }, style = if (pet.type == PetType.LIVE2D) MaterialTheme.typography.labelLarge else MaterialTheme.typography.headlineMedium)
 }
 
+@Synchronized
 private fun loadOrCreateThumb(pet: PetInfo): Bitmap? {
     val dir = java.io.File(pet.spritesheetPath).parentFile ?: return null
     val cache = dir.resolve("thumb_hq.png")

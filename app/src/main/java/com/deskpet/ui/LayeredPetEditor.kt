@@ -227,7 +227,12 @@ fun LayeredPetEditor(
             if (showSettings) {
                 Surface(tonalElevation = 2.dp) {
                     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+            val screen = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp
+            var previewSize by remember { mutableIntStateOf(1) }
+            var backdrop by remember { mutableIntStateOf(0) }
             LayeredRigPreview(
+                heightDp = minOf(listOf(148, 270, 370)[previewSize], (screen * .41f).toInt()),
+                backdrop = backdrop,
                 rig = rig.copy(layers = rig.layers.map {
                     if (it.id == activeLayer && previewMode == RigPreviewMode.BONES) {
                         val chain = partFlow.trigger.chains(it).getOrNull(selectedChain - 1)
@@ -283,6 +288,8 @@ fun LayeredPetEditor(
                         Row(Modifier.horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             TextButton(onClick = { previewMode = RigPreviewMode.TEST; testRequest++ }) { Text("测试动作") }
+                            TextButton({ previewSize = (previewSize + 1) % 3 }) { Text(listOf("小窗", "标准", "大窗")[previewSize] + " ↕") }
+                            TextButton({ backdrop = (backdrop + 1) % 3 }) { Text(listOf("棋盘格", "浅底", "深底")[backdrop]) }
                             TextButton(onClick = { showOtherParts = !showOtherParts }) { Text(if (showOtherParts) "隐藏其他部位" else "显示其他部位") }
                             TextButton(onClick = { saveEditor(true) }, enabled = !busy && images["body"] != null) { Text("保存回部位主页") }
                             if (partFlow.step == PartEditorStep.MOTION) TextButton(onClick = { previewMode = RigPreviewMode.RANGE }) { Text("查看方向范围") }
@@ -1252,12 +1259,28 @@ fun LayeredPetEditor(
 
 @Composable
 internal fun BindingSlider(label: String, value: Float, min: Float, max: Float, onChange: (Float) -> Unit) {
-    Column {
-        Row {
-            Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-            Text("%.2f".format(value), style = MaterialTheme.typography.bodySmall)
+    var editing by remember(label) { mutableStateOf(false) }
+    if (editing) {
+        BackHandler { editing = false }
+        var draft by remember { mutableStateOf(value.toString()) }
+        val number = draft.trim().replace(',', '.').toFloatOrNull()?.takeIf { it.isFinite() && it in min..max }
+        Column {
+            OutlinedTextField(draft, { draft = it.take(24) }, modifier = Modifier.fillMaxWidth(),
+                singleLine = true, isError = number == null, label = { Text(label) },
+                supportingText = { Text("范围  $min ～ $max") })
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton({ editing = false }) { Text("取消") }
+                Button({ number?.let(onChange); editing = false }, enabled = number != null) { Text("应用") }
+            }
         }
-        Slider(value = value.coerceIn(min, max), onValueChange = onChange, valueRange = min..max)
+    } else {
+        Column {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                TextButton({ editing = true }) { Text("%.2f".format(value) + "  ✎") }
+            }
+            Slider(value = value.coerceIn(min, max), onValueChange = onChange, valueRange = min..max)
+        }
     }
 }
 

@@ -96,12 +96,7 @@ internal class CompanionFloatingPanel(
             setViewTreeViewModelStoreOwner(vmOwner)
             setViewTreeSavedStateRegistryOwner(savedOwner)
             setContent {
-                MaterialTheme(colorScheme = lightColorScheme(
-                    primary = Color(0xFF45795E),
-                    primaryContainer = Color(0xFFDFF5E5),
-                    surface = Color(0xFFFCFFFB),
-                    background = Color(0xFFFCFFFB)
-                )) {
+                com.deskpet.ui.PetTheme(petId) {
                     PanelContent(title, petId, store,
                         onAction = onAction,
                         onClose = { dismiss(); onClose() })
@@ -170,13 +165,13 @@ private fun PanelContent(
     val format = remember { SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).apply { isLenient = false } }
     var noteText by remember { mutableStateOf("") }
     var noteDate by remember { mutableStateOf(format.format(Date(System.currentTimeMillis() + 3_600_000L))) }
-    val foreground = Color(0xFF314B3B)
+    val foreground = MaterialTheme.colorScheme.onSurface
     Surface(
         modifier = Modifier.fillMaxWidth().heightIn(max = 310.dp)
-            .border(1.dp, Color(0xFFB8DEC5), RoundedCornerShape(22.dp)),
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(22.dp)),
         shape = RoundedCornerShape(22.dp),
         shadowElevation = 12.dp,
-        color = Color(0xFFFCFFFB)
+        color = MaterialTheme.colorScheme.surface
     ) {
         Column(
             Modifier.verticalScroll(rememberScrollState()).padding(10.dp),
@@ -236,7 +231,7 @@ private fun PanelContent(
                     Text("＋ 添加提醒")
                 }
                 for (note in profile.reminders.sortedBy { it.atMillis }) {
-                    Surface(color = Color(0xFFF2F9F3), shape = RoundedCornerShape(12.dp)) {
+                    Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = RoundedCornerShape(12.dp)) {
                         Row(Modifier.fillMaxWidth().padding(8.dp),
                             verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
@@ -276,7 +271,7 @@ private fun PanelContent(
                                 }.onFailure { error = it.message ?: "互动失败" }
                             }
                         },
-                        color = Color(0xFFEDF8F0), shape = RoundedCornerShape(14.dp)
+                        color = MaterialTheme.colorScheme.secondaryContainer, shape = RoundedCornerShape(14.dp)
                     ) {
                         Row(Modifier.fillMaxWidth().padding(12.dp),
                             verticalAlignment = Alignment.CenterVertically) {
@@ -291,7 +286,7 @@ private fun PanelContent(
                             else Text(item.emoji.ifBlank { "🎁" }, style = MaterialTheme.typography.headlineSmall)
                             Spacer(Modifier.width(10.dp))
                             Text(item.name, color = foreground, modifier = Modifier.weight(1f))
-                            Text("互动 ›", color = Color(0xFF53836A))
+                            Text("互动 ›", color = MaterialTheme.colorScheme.primary)
                         }
                     }
                 }
@@ -310,7 +305,7 @@ private fun PanelContent(
                         Surface(onClick = { page = kind },
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(12.dp),
-                            color = Color(0xFFEBF7EE)) {
+                            color = MaterialTheme.colorScheme.surfaceContainerLow) {
                             Box(Modifier.padding(vertical = 12.dp, horizontal = 2.dp),
                                 contentAlignment = Alignment.Center) {
                                 Text(text, color = foreground,

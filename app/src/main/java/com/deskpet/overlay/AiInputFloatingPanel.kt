@@ -40,14 +40,14 @@ internal class AiInputFloatingPanel(
     private var view: ComposeView? = null
     private fun px(value: Float) = (value * context.resources.displayMetrics.density).toInt()
 
-    fun show(petX: Float, petY: Float, width: Int, height: Int, safe: Rect) {
+    fun show(petId: String, petX: Float, petY: Float, width: Int, height: Int, safe: Rect) {
         dismiss()
         val input = ComposeView(context).apply {
             setViewTreeLifecycleOwner(owner)
             setViewTreeViewModelStoreOwner(vmOwner)
             setViewTreeSavedStateRegistryOwner(savedOwner)
             setContent {
-                MaterialTheme(colorScheme = lightColorScheme(primary = Color(0xFF45795E))) {
+                com.deskpet.ui.PetTheme(petId) {
                     var message by remember { mutableStateOf("") }
                     val focus = remember { FocusRequester() }
                     val keyboard = LocalSoftwareKeyboardController.current
@@ -58,10 +58,10 @@ internal class AiInputFloatingPanel(
                     }
                     Surface(
                         shape = RoundedCornerShape(18.dp),
-                        color = Color(0xFFFCFFFB),
+                        color = MaterialTheme.colorScheme.surface,
                         shadowElevation = 8.dp,
                         modifier = Modifier.fillMaxWidth().border(
-                            1.dp, Color(0xFFB8DEC5), RoundedCornerShape(18.dp))
+                            1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp))
                     ) {
                         Column(Modifier.padding(10.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {

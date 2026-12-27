@@ -39,7 +39,7 @@ internal class PetQuickMenuPanel(
     private fun px(dp: Int) = (dp * context.resources.displayMetrics.density).toInt()
 
     fun show(
-        x: Float, y: Float, petW: Int, petH: Int, safe: Rect,
+        x: Float, y: Float, petW: Int, petH: Int, safe: Rect, petId: String,
         hasWardrobe: Boolean, onWardrobe: () -> Unit,
         onInteraction: () -> Unit, onClose: () -> Unit
     ) {
@@ -49,13 +49,7 @@ internal class PetQuickMenuPanel(
             setViewTreeViewModelStoreOwner(vmOwner)
             setViewTreeSavedStateRegistryOwner(stateOwner)
             setContent {
-                MaterialTheme(
-                    colorScheme = lightColorScheme(
-                        primary = Color(0xFF46785B),
-                        surface = Color(0xFFFCFFFB),
-                        primaryContainer = Color(0xFFDFF5E5)
-                    )
-                ) {
+                com.deskpet.ui.PetTheme(petId) {
                     PetQuickMenu(
                         hasWardrobe = hasWardrobe,
                         onWardrobe = onWardrobe,
@@ -103,10 +97,10 @@ private fun PetQuickMenu(
     onClose: () -> Unit
 ) {
     Surface(
-        Modifier.fillMaxWidth().border(1.dp, Color(0xFFB9DEC6), RoundedCornerShape(20.dp)),
+        Modifier.fillMaxWidth().border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(20.dp)),
         shape = RoundedCornerShape(20.dp),
         shadowElevation = 12.dp,
-        color = Color(0xFFFCFFFB)
+        color = MaterialTheme.colorScheme.surface
     ) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row {
@@ -125,11 +119,11 @@ private fun PetQuickMenu(
             if (!hasWardrobe) {
                 Text("尚无可切换的形态或配件；生活互动仍可使用。",
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color(0xFF68796E))
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Text("按住 1～5 秒，松手打开；持续超过 5 秒关闭桌宠。",
                 style = MaterialTheme.typography.labelSmall,
-                color = Color(0xFF68796E))
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

@@ -6,6 +6,7 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.net.Uri
 import android.os.SystemClock
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -99,6 +100,8 @@ internal fun LayeredRigPreview(
     selectedBone: Int, showOtherParts: Boolean = true,
     allowEditingDrag: Boolean = false,
     pickupPreview: Boolean = false,
+    heightDp: Int = 270,
+    backdrop: Int = 0,
     testRequest: Int = 0,
     testAction: String? = null,
     motionPlane: TapNestMotionPlane? = null,
@@ -195,7 +198,7 @@ internal fun LayeredRigPreview(
         TapNestPickupCanvas.pickupTopClearance(
             rig.canvasWidth, rig.canvasHeight,
             pickupArtWidth ?: rig.canvasWidth, pickupArtScale))
-    val insetDp = (270f * insetUnits / rig.canvasHeight.coerceAtLeast(1)).dp
+    val insetDp = (heightDp.toFloat() * insetUnits / rig.canvasHeight.coerceAtLeast(1)).dp
     val density = androidx.compose.ui.platform.LocalDensity.current
     val insetPx = with(density) { insetDp.toPx() }
     val logicalViewport = IntSize(viewport.width, (viewport.height - insetPx).toInt().coerceAtLeast(1))
@@ -269,13 +272,25 @@ internal fun LayeredRigPreview(
             pickupAsset.width, pickupAsset.height, sc)
     } else rig.canvasHeight
     val previewHeight = if (pickupAsset != null)
-        (270f * previewCanvasHeight / rig.canvasHeight.coerceAtLeast(1))
+        (heightDp.toFloat() * previewCanvasHeight / rig.canvasHeight.coerceAtLeast(1))
             .coerceAtMost(2400f).dp
-    else 270.dp
+    else heightDp.dp
 
     Canvas(
         Modifier.fillMaxWidth().height(previewHeight + insetDp).clip(RoundedCornerShape(18.dp))
-            .background(Color(0xFFE9F8EF))
+            .background(if (backdrop == 2) Color(0xFF35383D) else Color(0xFFF9FAFA))
+            .drawWithCache {
+                val tile = 12.dp.toPx()
+                val checks = androidx.compose.ui.graphics.Path()
+                if (backdrop == 0) {
+                    for (y in 0..(size.height / tile).toInt()) {
+                        for (x in (y % 2)..(size.width / tile).toInt() step 2) {
+                            checks.addRect(androidx.compose.ui.geometry.Rect(x * tile, y * tile, (x+1)*tile, (y+1)*tile))
+                        }
+                    }
+                }
+                onDrawBehind { if (backdrop == 0) drawPath(checks, Color(0xFFE5E8E9)) }
+            }
             .onSizeChanged { viewport = it }
             .then(dragModifier)
             .pointerInput(mode, selected, showOtherParts, insetPx, logicalViewport) {
@@ -362,7 +377,7 @@ internal fun LayeredRigPreview(
                 )
             }
     ) {
-        val baselineHeightPx = 270.dp.toPx()
+        val baselineHeightPx = if (pickupPreview) heightDp.dp.toPx() else logicalViewport.height.toFloat()
         val factor = min(
             size.width / rig.canvasWidth.coerceAtLeast(1),
             baselineHeightPx / rig.canvasHeight.coerceAtLeast(1)
