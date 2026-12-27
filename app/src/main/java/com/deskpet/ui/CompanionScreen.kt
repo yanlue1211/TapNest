@@ -137,7 +137,7 @@ fun CompanionScreen(pet: PetInfo, onBack: () -> Unit) {
             if (tab == 0) {
                 Box(contentAlignment = Alignment.TopEnd) {
                     PetScene(pet, Modifier.fillMaxWidth().height(142.dp))
-                    if (reward.isNotBlank()) Text(reward, Modifier.padding(16.dp), style = MaterialTheme.typography.headlineLarge)
+                    if (reward == "🫧") ActionIcon(CompanionAction.BATH) else if (reward.isNotBlank()) Text(reward, Modifier.padding(16.dp), style = MaterialTheme.typography.headlineLarge)
                 }
                 NestPanel {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -171,25 +171,25 @@ fun CompanionScreen(pet: PetInfo, onBack: () -> Unit) {
             }
             Row(Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                FilterChip(selected = tab == 0, onClick = { tab = 0 }, label = { Text("🍪 互动") })
-                FilterChip(selected = tab == 1, onClick = { tab = 1 }, label = { Text("⏰ 备忘录") })
-                FilterChip(selected = tab == 2, onClick = { tab = 2 }, label = { Text("🧠 API 和记忆") })
+                FilterChip(selected = tab == 0, onClick = { tab = 0 }, label = { Text("互动") })
+                FilterChip(selected = tab == 1, onClick = { tab = 1 }, label = { Text("备忘录") })
+                FilterChip(selected = tab == 2, onClick = { tab = 2 }, label = { Text("API 和记忆") })
             }
             if (tab == 0) {
                 Row(Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(
-                        CompanionAction.FEED to "🍪 喂食",
-                        CompanionAction.BATH to "🫧 洗澡",
-                        CompanionAction.PLAY to "🧸 玩耍"
+                        CompanionAction.FEED to "喂食",
+                        CompanionAction.BATH to "洗澡",
+                        CompanionAction.PLAY to "玩耍"
                     ).forEach { (kind, label) ->
                         Surface(onClick = { action = kind }, modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(18.dp),
                             color = if (action == kind) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
                             border = if (action == kind) androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary) else null) {
                             Column(Modifier.padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text(label.substringBefore(" "), style = MaterialTheme.typography.headlineSmall)
-                                Text(label.substringAfter(" "), style = MaterialTheme.typography.labelLarge)
+                                ActionIcon(kind)
+                                Text(label, style = MaterialTheme.typography.labelLarge)
                             }
                         }
                     }
@@ -211,6 +211,7 @@ fun CompanionScreen(pet: PetInfo, onBack: () -> Unit) {
                                     }
                                     if (bitmap != null) Image(bitmap.asImageBitmap(),
                                         contentDescription = item.name, modifier = Modifier.size(48.dp))
+                                    else if (item.emoji == "🫧") ActionIcon(CompanionAction.BATH)
                                     else Text(item.emoji.ifBlank { "🎁" },
                                         style = MaterialTheme.typography.headlineMedium)
                                     Spacer(Modifier.width(10.dp))

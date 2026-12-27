@@ -18,8 +18,8 @@ import androidx.compose.ui.unit.dp
 import com.deskpet.data.model.PetInfo
 
 // Six TapNest/SullyOS stitch charts, ordered by theme, then alternate.
-private data class Pattern(val w: Int, val h: Int, val palette: List<Color>, val runs: String)
-private val patterns = listOf(
+internal data class Pattern(val w: Int, val h: Int, val palette: List<Color>, val runs: String)
+internal val patterns = listOf(
     Pattern(38, 53, listOf(Color(0xFF748820), Color(0xFFadc04a), Color(0xFFd6dd85), Color(0xFFf3df9b), Color(0xFFba965a)), "HHHHHHHQJRHHHGRIQIQIHHHFRIYSHHHFIQaRHHHFRaRGJHHERbQYGJHFIEYQbRHJHDQKDRbQgEPHAQKCQIQbIYEPHBgIDJcIgHJHHCIQcQgHJHHCJcQgHJHHCRcQIQHGIHERcRHFKYHMcSHEQJHJQIQJcSHAQYBIHJgAiKQaTEYRYHLgEYKQbXRHJhIFYIAgIdRYTHIgCgEhCgIQeSHAIgAgCgBiBgAJXIEQDInnJRJTEYIEPPYHFYIHHHHDQIHHBLYALFKQJQHALQIQiJiJFgQIQHBIQiIkRjLDQIHBJnnIQgYICQIHBInnlIQBQHBImYRnjIQHCKoYQohYLniJQHASiYogYIQZJQnhoIQGJnIQZIYJniJGJiKhIRJYJniJGJiIgIhIRJYJnioJFQInQISJYnjJFYJnQJQInlQIGYJmAQKnlJHALQnnlJHBgIYnnlJHDInnlQJHDInnlJQHDJonnhYQIQHRDJonnYJYBQFJAYCJohYIkIQiQJCQIGIQICIoIhKiQKhJCJGIAJQBKgJgYLBJQJAQAJAIDIRISYNHMTKDZSYUIXWgSaGZAZQagYRYgZRgYRgARYAgHDhEgQDZBZChHHHHHC"),
     Pattern(48, 50, listOf(Color(0xFF257db7), Color(0xFF61afd8), Color(0xFFadd8eb), Color(0xFFf3df9b), Color(0xFFb7a26b)), "HHHHHHHHHHHHHEQJQBKHBTHHHAQKQLHWHHHCKQHBQYDRHHHCIQHTFSYHHHHAYQAQYFQBRHHHHQYHERHHHFQYHAaBYQHCJQBQJHCRfbBYQHCLQKHCYXXQHELHHHBaHHJHHHHHFQIHHHHHHHHHDYRHHHBQMHESYHHGKjKHBRAYQHYHCKYnQIAIQFRZQGaHAQKYiAjYQKFUGYQHAJTnhQJGYQYHAYHKSJjJjYJHCQHQEJTKjJkJHBQYQFQoQCKQISJjZkJHARAQYEQoQCKQIRKmIYgYIQHBSGQDMQLnIgJHHHBPInhJGIQHHCOnYKGYIQHHDOYjYQKHYIQYHHDQIAPLHQYIRYHDLFPLGRYIQYRHBNEPLFRZIQZQHAJQLDIYgQPJEQaIQZQAQGISKCJlLQJCQPLFQISJCJmLhIDPKGYISJBJnKiIEPJHAIRJQYIngQiYIQFOQHBJZLhZngQICfaBaBYQCIQYgJjRmKBYBaFZDYQYQBYLQkIQgIhJRIHdGSDQJQiAgJYIhJgJBQKBdASDQCNYiYJYIhJgQPCYCUFPYhMhJRKCYJDYRBYQYDJEYKjYIiLBYJZIDRYQAQYDJYALQCPJQBYJQJYIGYQFJYIYQAQKDYREIQKZKCQIRHQIYIAJBIQKFYQITMCSZIHJZJBQIRLQKQISIRIQBSBIZIHLBZQPXYBTYBJBQHEXBXXDQISHEaHCXQHYRD"),
     Pattern(39, 53, listOf(Color(0xFFa76416), Color(0xFFe99b15), Color(0xFFf8c545), Color(0xFFf3df9b), Color(0xFFf2a18c), Color(0xFFdb755e), Color(0xFF673b18)), "HHHHHHHHFgQHHHHEYQHHHHEgQHHHFSYRAYQBRHHGVZWYHHEZSBgXYHCgYHSCZSYVYHBRGQYBgZSAgXHBREgQBgQgAQDQYAYQHEUBYQBZAYQHgQHEYRZBQgAYQAYQgHYQHFRCRAgQBZHAgQHHCQBQBQYHHHFQYAYQAZHHFQYGQAgQBQHHGQYHARAYgHHGRHDQgHHDgRYSCKHHERDhRYDIRIoHHCRFRDJYSoGwKoFRFQYDJhRIFoMFRHDJgVIAoIUICSYSHBXViJDhRgHBIXUYiJFRHBwIR5XQiYJBZBRHBJQ4R4T5ShJCRgARHAJoKYgS4R4TJBTHDIjoi4hWIDRHEIniWwEgHBYgAIQniUIoHHQYBIQniYSIQDoToESYBIQnkQIoBRIVDTCRonhQIBoTjSDRDwQIojZQIQIBoRnQIDQYDoQIiTIQDJnRIHBRkYSICSnJHCRjYVAoRYgYlIwHBJkYUIAISYQkRHCJjXJUgYQhRHCRjXXRhQIHCJiXXWHCIRgYXXWHDJgXXXFQYDIXXXIGQYDIXXXFRYSBJQIXXTBgQCZSgAJQJXXRIwBYQERCLRIXWIwBYSDQYCPIUIUJwCYSDYgDMoPMGRHHHHEgQHHHHHA"),
@@ -170,6 +170,46 @@ internal fun FoldRow(title: String, open: Boolean, toggle: () -> Unit) {
         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
             Text(if (open) "收起  −" else "展开  ＋", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
+        }
+    }
+}
+
+/** Fixed action illustrations also work on devices without recent emoji fonts. */
+@Composable
+internal fun ActionIcon(action: com.deskpet.data.CompanionAction) {
+    androidx.compose.foundation.Canvas(Modifier.size(28.dp)) {
+        val u = size.minDimension / 28f
+        val edge = Stroke(1.4f*u, cap = StrokeCap.Round)
+        fun point(x: Float, y: Float) = Offset(x*u, y*u)
+        when (action) {
+            com.deskpet.data.CompanionAction.FEED -> {
+                drawCircle(Color(0xffffd392), 11*u)
+                drawCircle(Color(0xff935833), 11*u, style = edge)
+                for (p in listOf(point(9f,10f),point(17f,8f),point(14f,15f),point(9f,19f),point(20f,17f)))
+                    drawCircle(Color(0xff955b37), 1.6f*u, p)
+            }
+            com.deskpet.data.CompanionAction.BATH -> {
+                fun bubble(x: Float, y: Float, r: Float) {
+                    drawCircle(Color(0xffbbebff),r*u,point(x,y))
+                    drawCircle(Color(0xff347b9f),r*u,point(x,y),style=edge)
+                    drawCircle(Color.White,r*u*.22f,point(x-r*.32f,y-r*.32f))
+                }
+                bubble(10f,17f,8f)
+                bubble(20f,7f,4.5f)
+                bubble(23f,20f,2.6f)
+            }
+            com.deskpet.data.CompanionAction.PLAY -> {
+                drawCircle(Color(0xfff9b7cb),10*u,point(13f,14f))
+                val thread = Color(0xffa34f6e)
+                drawCircle(thread,10*u,point(13f,14f),style=edge)
+                val yarn = Path().apply {
+                    moveTo(4*u,17*u); cubicTo(6*u,12*u,11*u,8*u,18*u,6*u)
+                    moveTo(6*u,20*u); cubicTo(8*u,15*u,13*u,11*u,21*u,9*u)
+                    moveTo(11*u,15*u); quadraticBezierTo(13*u,20*u,18*u,22*u)
+                    moveTo(15*u,12*u); cubicTo(20*u,23*u,25*u,17*u,26*u,24*u)
+                }
+                drawPath(yarn,thread,style=edge)
+            }
         }
     }
 }

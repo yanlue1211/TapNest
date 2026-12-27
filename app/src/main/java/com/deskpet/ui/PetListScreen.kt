@@ -44,6 +44,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -847,7 +848,17 @@ private fun PetGridCard(
                 else MaterialTheme.colorScheme.outlineVariant
         )
     ) {
-        Box(Modifier.fillMaxSize()) {
+        val thread = MaterialTheme.colorScheme.primary.copy(alpha = .36f)
+        Box(Modifier.fillMaxSize().drawBehind {
+            if (isActive) {
+                val pad = 5.dp.toPx()
+                drawRoundRect(thread, androidx.compose.ui.geometry.Offset(pad, pad),
+                    androidx.compose.ui.geometry.Size(size.width - 2*pad, size.height - 2*pad),
+                    androidx.compose.ui.geometry.CornerRadius(19.dp.toPx()),
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.dp.toPx(),
+                        pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx()))))
+            }
+        }) {
             if (isActive) {
                 // 选中徽章：右上角小对勾，不依赖颜色单独传达状态（无障碍）
                 Box(
