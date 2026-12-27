@@ -80,6 +80,29 @@ fun DeskPetTheme(
         darkTheme -> DarkColors
         else -> LightColors
     }
+    val style = com.deskpet.ui.LocalStyle.current
+    val palette = androidx.compose.runtime.remember(colorScheme, style, darkTheme, dynamicColor) {
+        if (dynamicColor || style == com.deskpet.ui.NestStyle.Moon) colorScheme else {
+            val sea = style == com.deskpet.ui.NestStyle.Sea
+            fun tint(b: Long, g: Long, darkB: Long, darkG: Long) = Color(
+                if (darkTheme) { if (sea) darkB else darkG } else if (sea) b else g)
+            val accent = tint(0xff236486,0xff845313,0xff9bd9fa,0xffffd287)
+            val ink = tint(0xff193f53,0xff503918,0xffe3f5ff,0xfffff1dc)
+            val soft = tint(0xffd9effb,0xffffebc1,0xff214864,0xff60421d)
+            val page = tint(0xfff1f8fd,0xfffff9ed,0xff101f2c,0xff251e16)
+            val paper = tint(0xfffcfdff,0xfffffefa,0xff172c3b,0xff302719)
+            val muted = tint(0xff496477,0xff705e46,0xffb7cfde,0xffdbc9ac)
+            val line = androidx.compose.ui.graphics.lerp(page, accent, .22f)
+            val low = androidx.compose.ui.graphics.lerp(paper,soft,.44f)
+            val onAccent = if (darkTheme) page else Color.White
+            colorScheme.copy(primary=accent, onPrimary=onAccent, primaryContainer=soft, onPrimaryContainer=ink,
+                secondary=accent, onSecondary=onAccent, secondaryContainer=soft, onSecondaryContainer=ink,
+                background=page, onBackground=ink, surface=paper, onSurface=ink,
+                surfaceContainerLowest=page, surfaceContainerLow=low, surfaceContainer=low,
+                surfaceContainerHigh=soft, surfaceContainerHighest=soft, surfaceTint=accent,
+                surfaceVariant=soft, onSurfaceVariant=muted, outline=muted, outlineVariant=line)
+        }
+    }
     val view = LocalView.current
     if (!view.isInEditMode) {
         androidx.compose.runtime.SideEffect {
@@ -88,7 +111,7 @@ fun DeskPetTheme(
         }
     }
     MaterialTheme(
-        colorScheme = colorScheme,
+        colorScheme = palette,
         shapes = NestShapes,
         typography = Typography,
         content = content

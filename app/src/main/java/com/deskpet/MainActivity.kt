@@ -40,7 +40,7 @@ import com.deskpet.overlay.OverlayState
 import com.deskpet.overlay.PetOverlayService
 import com.deskpet.ui.ImportScreen
 import com.deskpet.ui.PetListScreen
-import com.deskpet.ui.theme.DeskPetTheme
+import com.deskpet.ui.PetTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -52,7 +52,7 @@ class MainActivity : ComponentActivity() {
         // 全屏沉浸：内容延伸到状态栏后面（主题里只改图标明暗不够，
         // 必须在 DecorView 建立前调用，否则低版本系统仍是老式实色状态栏）
         enableEdgeToEdge()
-        setContent { DeskPetTheme { App((application as DeskPetApp).petRepository) } }
+        setContent { App((application as DeskPetApp).petRepository) }
     }
 
     private fun startOverlay(petId: String) {
@@ -172,179 +172,182 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        if (isFirstLaunch == true || showHelp) {
-            WelcomeGuide {
-                // 只有真正的首次启动弹窗才清除首次标记；从 ❓ 按钮打开的帮助不应碰这个状态
-                if (isFirstLaunch == true) sc.launch {
-                    // 首次标记写失败（磁盘满等）不能闪退，下次启动重弹欢迎页可接受
-                    runCatching { repo.setFirstLaunchDone() }
-                        .onFailure { Log.e("MainActivity", "setFirstLaunchDone failed", it) }
+        val themeOwner = companionSettingsId ?: editingPetId?.takeIf { showLayeredEditor } ?: activeId
+        PetTheme(themeOwner) {
+            if (isFirstLaunch == true || showHelp) {
+                WelcomeGuide {
+                    // 只有真正的首次启动弹窗才清除首次标记；从 ❓ 按钮打开的帮助不应碰这个状态
+                    if (isFirstLaunch == true) sc.launch {
+                        // 首次标记写失败（磁盘满等）不能闪退，下次启动重弹欢迎页可接受
+                        runCatching { repo.setFirstLaunchDone() }
+                            .onFailure { Log.e("MainActivity", "setFirstLaunchDone failed", it) }
+                    }
+                    showHelp = false
                 }
-                showHelp = false
             }
-        }
 
-        if (companionSettingsId != null && petList.any { it.id == companionSettingsId }) {
-            com.deskpet.ui.CompanionScreen(
-                pet = petList.first { it.id == companionSettingsId },
-                onBack = { OverlayState.closeCompanion() }
-            )
-        } else if (showLayeredEditor) {
-            val editingPet = petList.firstOrNull { it.id == editingPetId }
-            if (editingPet == null && !creatingFirstForm) {
-                com.deskpet.ui.NewPetFormsEntry(
-                    onCreateFirst = { creatingFirstForm = true },
-                    onBack = {
-                        showLayeredEditor = false
-                        showImport = true
-                    }
+            if (companionSettingsId != null && petList.any { it.id == companionSettingsId }) {
+                com.deskpet.ui.CompanionScreen(
+                    pet = petList.first { it.id == companionSettingsId },
+                    onBack = { OverlayState.closeCompanion() }
                 )
-            } else if (editingPet != null && editingFormId == null) {
-                com.deskpet.ui.LayeredFormManager(
-                    pet = editingPet,
-                    onEdit = { editingFormId = it },
-                    onChanged = {
-                        if (OverlayState.petId.value == editingPet.id) startOverlay(editingPet.id)
-                    },
-                    onBack = {
-                        showLayeredEditor = false
-                        editingPetId = null
-                        editingFormId = null
-                    }
+            } else if (showLayeredEditor) {
+                val editingPet = petList.firstOrNull { it.id == editingPetId }
+                if (editingPet == null && !creatingFirstForm) {
+                    com.deskpet.ui.NewPetFormsEntry(
+                        onCreateFirst = { creatingFirstForm = true },
+                        onBack = {
+                            showLayeredEditor = false
+                            showImport = true
+                        }
+                    )
+                } else if (editingPet != null && editingFormId == null) {
+                    com.deskpet.ui.LayeredFormManager(
+                        pet = editingPet,
+                        onEdit = { editingFormId = it },
+                        onChanged = {
+                            if (OverlayState.petId.value == editingPet.id) startOverlay(editingPet.id)
+                        },
+                        onBack = {
+                            showLayeredEditor = false
+                            editingPetId = null
+                            editingFormId = null
+                        }
+                    )
+                } else {
+                    com.deskpet.ui.LayeredPetEditor(
+                        petRepository = repo,
+                        editingPet = editingPet,
+                        formId = editingFormId,
+                        onCreated = { pet ->
+                            val wasEdit = editingPetId != null
+                            sc.launch {
+                                if (!wasEdit) repo.setActivePet(pet.id)
+                                creatingFirstForm = false
+                                showImport = false
+                                // New pets land on the form manager; existing pets return to it.
+                                editingPetId = pet.id
+                                editingFormId = null
+                                if (wasEdit && OverlayState.petId.value == pet.id) startOverlay(pet.id)
+                            }
+                        },
+                        onBack = {
+                            if (editingFormId != null) editingFormId = null
+                            else if (editingPet == null) creatingFirstForm = false
+                            else {
+                                showLayeredEditor = false
+                                showImport = editingPetId == null
+                                editingPetId = null
+                            }
+                        }
+                    )
+                }
+            } else if (showImport) {
+                ImportScreen(
+                    repo,
+                    { showImport = false },
+                    { showImport = false },
+                    onCreateLayered = { showImport = false; creatingFirstForm = false; showLayeredEditor = true }
                 )
             } else {
-                com.deskpet.ui.LayeredPetEditor(
-                    petRepository = repo,
-                    editingPet = editingPet,
-                    formId = editingFormId,
-                    onCreated = { pet ->
-                        val wasEdit = editingPetId != null
-                        sc.launch {
-                            if (!wasEdit) repo.setActivePet(pet.id)
-                            creatingFirstForm = false
-                            showImport = false
-                            // New pets land on the form manager; existing pets return to it.
-                            editingPetId = pet.id
-                            editingFormId = null
-                            if (wasEdit && OverlayState.petId.value == pet.id) startOverlay(pet.id)
+                PetListScreen(
+                    petList = petList,
+                    isLoading = !petListReady,
+                    activePetId = activeId,
+                    isOverlayRunning = overlayRunning,
+                    curScale = curScale,
+                    onPetSelected = { id ->
+                        // 写盘失败（存储异常/磁盘满）不闪退：UI 由数据流驱动，写失败列表不变
+                        sc.launch { runCatching { repo.setActivePet(id) }
+                            .onFailure { Log.e("MainActivity", "setActivePet failed", it) } }
+                        // 已经显示中就直接切换，不用先关再开
+                        if (overlayRunning && OverlayState.petId.value != id) startOverlay(id)
+                    },
+                    onStartOverlay = {
+                        activeId?.let {
+                            if (Settings.canDrawOverlays(this@MainActivity)) {
+                                requestNotificationPermissionIfNeeded()
+                                startOverlay(it)
+                            } else {
+                                pendingStart = true
+                                val intent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                    "package:${this@MainActivity.packageName}".toUri())
+                                startActivity(intent)
+                            }
                         }
                     },
-                    onBack = {
-                        if (editingFormId != null) editingFormId = null
-                        else if (editingPet == null) creatingFirstForm = false
-                        else {
-                            showLayeredEditor = false
-                            showImport = editingPetId == null
-                            editingPetId = null
+                    onStopOverlay = { stopOverlay() },
+                    onImportClick = { showImport = true },
+                    onEditLayered = { pet ->
+                        editingPetId = pet.id
+                        editingFormId = null
+                        showImport = false
+                        showLayeredEditor = true
+                    },
+                    onManageCompanion = { pet -> OverlayState.openCompanion(pet.id) },
+                    onDeletePet = { id ->
+                        sc.launch {
+                            try {
+                                val pet = repo.getPet(id)
+                                if (OverlayState.petId.value == id) stopOverlay()
+                                repo.deletePet(id)
+                                withContext(Dispatchers.IO) {
+                                    pet?.let { FileManager(this@MainActivity).deletePet(it) }
+                                    com.deskpet.data.CompanionStore(this@MainActivity).delete(id)
+                                }
+                            } catch (e: Exception) {
+                                // 删除失败不闪退：列表不变、文件残留可下次再删
+                                Log.e("MainActivity", "deletePet failed", e)
+                                Toast.makeText(this@MainActivity, "删除失败：${e.message}", Toast.LENGTH_LONG).show()
+                            }
                         }
-                    }
+                    },
+                    onScaleChange = { s ->
+                        activeId?.let {
+                            sc.launch { runCatching { repo.setScale(it, s) }
+                                .onFailure { e -> Log.e("MainActivity", "setScale failed", e) } }
+                        }
+                    },
+                    onSaveDialogues = { id, enabled, lines ->
+                        sc.launch {
+                            try {
+                                repo.setTapDialogues(id, enabled, lines)
+                            } catch (e: Exception) {
+                                Log.e("MainActivity", "setTapDialogues failed", e)
+                                Toast.makeText(this@MainActivity, "保存台词失败：${e.message}", Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    },
+                    onExportPet = { pet ->
+                        sc.launch {
+                            try {
+                                val fm = FileManager(this@MainActivity)
+                                val zip = withContext(Dispatchers.IO) { fm.exportPetToZip(pet) }
+                                if (zip != null) fm.shareZip(zip)
+                                else Toast.makeText(this@MainActivity, "导出失败", Toast.LENGTH_SHORT).show()
+                            } catch (e: Exception) {
+                                // 分享目标缺失（ActivityNotFoundException）等也不闪退
+                                Log.e("MainActivity", "export failed", e)
+                                Toast.makeText(this@MainActivity, "导出失败：${e.message}", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    },
+                    onBackupAll = {
+                        sc.launch {
+                            try {
+                                val fm = FileManager(this@MainActivity)
+                                val zip = withContext(Dispatchers.IO) { fm.exportAllToZip(petList) }
+                                if (zip != null) fm.shareZip(zip)
+                                else Toast.makeText(this@MainActivity, "备份失败", Toast.LENGTH_SHORT).show()
+                            } catch (e: Exception) {
+                                Log.e("MainActivity", "Backup crash", e)
+                                Toast.makeText(this@MainActivity, "出错：${e.message}", Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    },
+                    onShowHelp = { showHelp = true }
                 )
             }
-        } else if (showImport) {
-            ImportScreen(
-                repo,
-                { showImport = false },
-                { showImport = false },
-                onCreateLayered = { showImport = false; creatingFirstForm = false; showLayeredEditor = true }
-            )
-        } else {
-            PetListScreen(
-                petList = petList,
-                isLoading = !petListReady,
-                activePetId = activeId,
-                isOverlayRunning = overlayRunning,
-                curScale = curScale,
-                onPetSelected = { id ->
-                    // 写盘失败（存储异常/磁盘满）不闪退：UI 由数据流驱动，写失败列表不变
-                    sc.launch { runCatching { repo.setActivePet(id) }
-                        .onFailure { Log.e("MainActivity", "setActivePet failed", it) } }
-                    // 已经显示中就直接切换，不用先关再开
-                    if (overlayRunning && OverlayState.petId.value != id) startOverlay(id)
-                },
-                onStartOverlay = {
-                    activeId?.let {
-                        if (Settings.canDrawOverlays(this@MainActivity)) {
-                            requestNotificationPermissionIfNeeded()
-                            startOverlay(it)
-                        } else {
-                            pendingStart = true
-                            val intent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                                "package:${this@MainActivity.packageName}".toUri())
-                            startActivity(intent)
-                        }
-                    }
-                },
-                onStopOverlay = { stopOverlay() },
-                onImportClick = { showImport = true },
-                onEditLayered = { pet ->
-                    editingPetId = pet.id
-                    editingFormId = null
-                    showImport = false
-                    showLayeredEditor = true
-                },
-                onManageCompanion = { pet -> OverlayState.openCompanion(pet.id) },
-                onDeletePet = { id ->
-                    sc.launch {
-                        try {
-                            val pet = repo.getPet(id)
-                            if (OverlayState.petId.value == id) stopOverlay()
-                            repo.deletePet(id)
-                            withContext(Dispatchers.IO) {
-                                pet?.let { FileManager(this@MainActivity).deletePet(it) }
-                                com.deskpet.data.CompanionStore(this@MainActivity).delete(id)
-                            }
-                        } catch (e: Exception) {
-                            // 删除失败不闪退：列表不变、文件残留可下次再删
-                            Log.e("MainActivity", "deletePet failed", e)
-                            Toast.makeText(this@MainActivity, "删除失败：${e.message}", Toast.LENGTH_LONG).show()
-                        }
-                    }
-                },
-                onScaleChange = { s ->
-                    activeId?.let {
-                        sc.launch { runCatching { repo.setScale(it, s) }
-                            .onFailure { e -> Log.e("MainActivity", "setScale failed", e) } }
-                    }
-                },
-                onSaveDialogues = { id, enabled, lines ->
-                    sc.launch {
-                        try {
-                            repo.setTapDialogues(id, enabled, lines)
-                        } catch (e: Exception) {
-                            Log.e("MainActivity", "setTapDialogues failed", e)
-                            Toast.makeText(this@MainActivity, "保存台词失败：${e.message}", Toast.LENGTH_LONG).show()
-                        }
-                    }
-                },
-                onExportPet = { pet ->
-                    sc.launch {
-                        try {
-                            val fm = FileManager(this@MainActivity)
-                            val zip = withContext(Dispatchers.IO) { fm.exportPetToZip(pet) }
-                            if (zip != null) fm.shareZip(zip)
-                            else Toast.makeText(this@MainActivity, "导出失败", Toast.LENGTH_SHORT).show()
-                        } catch (e: Exception) {
-                            // 分享目标缺失（ActivityNotFoundException）等也不闪退
-                            Log.e("MainActivity", "export failed", e)
-                            Toast.makeText(this@MainActivity, "导出失败：${e.message}", Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                },
-                onBackupAll = {
-                    sc.launch {
-                        try {
-                            val fm = FileManager(this@MainActivity)
-                            val zip = withContext(Dispatchers.IO) { fm.exportAllToZip(petList) }
-                            if (zip != null) fm.shareZip(zip)
-                            else Toast.makeText(this@MainActivity, "备份失败", Toast.LENGTH_SHORT).show()
-                        } catch (e: Exception) {
-                            Log.e("MainActivity", "Backup crash", e)
-                            Toast.makeText(this@MainActivity, "出错：${e.message}", Toast.LENGTH_LONG).show()
-                        }
-                    }
-                },
-                onShowHelp = { showHelp = true }
-            )
         }
     }
 

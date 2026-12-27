@@ -5,6 +5,7 @@ import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.view.Gravity
 import android.view.WindowManager
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -38,7 +39,7 @@ internal class FormFloatingPanel(
     private var view: ComposeView? = null
     private fun px(dp: Int) = (dp * context.resources.displayMetrics.density).toInt()
 
-    fun show(forms: TapNestFormCollection, x: Float, y: Float, petW: Int, petH: Int,
+    fun show(petId: String, forms: TapNestFormCollection, x: Float, y: Float, petW: Int, petH: Int,
              bounds: Rect, onForm: (String) -> Unit, onPart: (String, String?) -> Unit,
              onClose: () -> Unit) {
         dismiss()
@@ -47,10 +48,7 @@ internal class FormFloatingPanel(
             setViewTreeViewModelStoreOwner(vmOwner)
             setViewTreeSavedStateRegistryOwner(stateOwner)
             setContent {
-                MaterialTheme(colorScheme = lightColorScheme(
-                    primary = Color(0xFF46785B), surface = Color(0xFFFCFFFB),
-                    primaryContainer = Color(0xFFDFF5E5)
-                )) { FormMenu(forms, onForm, onPart, onClose) }
+                com.deskpet.ui.PetTheme(petId) { FormMenu(forms, onForm, onPart, onClose) }
             }
         }
         val width = px(266).coerceAtMost(bounds.width() - px(20))
@@ -98,74 +96,50 @@ private fun FormMenu(
     val active = forms.forms.firstOrNull { it.id == forms.activeFormId } ?: forms.forms.first()
     Surface(
         modifier = Modifier.fillMaxWidth().heightIn(max = 368.dp)
-            .border(1.dp, Color(0xFFB9DEC6), RoundedCornerShape(20.dp)),
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(20.dp)),
         shape = RoundedCornerShape(20.dp),
-        shadowElevation = 12.dp, color = Color(0xFFFCFFFB)
+        shadowElevation = 12.dp, color = MaterialTheme.colorScheme.surface
     ) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
+            val parts = remember(forms) { TapNestForms.availableParts(forms) }
+            var category by remember(forms) { mutableStateOf<String?>(null) }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("🌱 给小伙伴换装", style = MaterialTheme.typography.titleSmall,
-                    modifier = Modifier.weight(1f))
-                TextButton(onClick = onClose) { Text("✕") }
+                Text("小衣橱", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                TextButton(onClick = onClose) { Text("关闭") }
             }
-            Text("完整形态", style = MaterialTheme.typography.labelMedium)
-            for (form in forms.forms) {
-                val chosen = active.id == form.id
-                Surface(
-                    modifier = Modifier.fillMaxWidth().clickable { onForm(form.id) },
-                    shape = RoundedCornerShape(12.dp),
-                    color = if (chosen) Color(0xFFDFF5E5) else Color(0xFFF4F9F5)
-                ) {
-                    Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(if (chosen) "✓  " else "🐾 ", color = Color(0xFF355A42))
-                        Text(form.name, modifier = Modifier.weight(1f))
-                        if (chosen) Text("使用中", style = MaterialTheme.typography.labelSmall)
-                    }
-                }
+            if (parts.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FilterChip(category == null, { category = null }, { Text("整套") })
+                for (part in parts) FilterChip(category == part.id, { category = part.id }, { Text(part.label) })
             }
-            // Nothing is hardcoded: an accessory appears only when its
-            // owner has actual image content in at least one saved form.
-            val accessories = remember(forms) { TapNestForms.availableParts(forms) }
-            if (accessories.isNotEmpty()) {
-                HorizontalDivider()
-                Text("我的配件", style = MaterialTheme.typography.labelMedium)
-            }
-            for (part in accessories) {
-                val cat = part.id
-                val selected = forms.overrides[cat] ?: active.id
-                var expanded by remember(cat) { mutableStateOf(false) }
-                val choiceName = when (selected) {
-                    "none" -> "不佩戴"
-                    else -> forms.forms.firstOrNull { it.id == selected }?.name ?: active.name
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("🎀 " + part.label, modifier = Modifier.weight(1f),
-                        style = MaterialTheme.typography.bodySmall)
-                    Box {
-                        OutlinedButton(onClick = { expanded = true }) {
-                            Text(choiceName + " ▾", style = MaterialTheme.typography.labelMedium)
-                        }
-                        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                            DropdownMenuItem(text = { Text("不佩戴 / 隐藏") }, onClick = {
-                                expanded = false; onPart(cat, "none")
-                            })
-                            for (form in forms.forms) {
-                                if (form.rig.layers.none {
-                                    it.frameOwner == null && it.image.isNotBlank() &&
-                                        TapNestForms.category(it) == cat
-                                }) continue
-                                DropdownMenuItem(text = { Text("佩戴 · " + form.name) }, onClick = {
-                                    expanded = false; onPart(cat, form.id)
-                                })
-                            }
+            val cat = category
+            val selected = if (cat == null) active.id else forms.overrides[cat] ?: active.id
+            key(cat) {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (cat != null) OutfitRow("不佩戴", selected == "none") { onPart(cat, "none") }
+                    for (form in forms.forms) {
+                        if (cat != null && form.rig.layers.none {
+                            it.frameOwner == null && it.image.isNotBlank() && TapNestForms.category(it) == cat
+                        }) continue
+                        OutfitRow(form.name, selected == form.id) {
+                            if (cat == null) onForm(form.id) else onPart(cat, form.id)
                         }
                     }
                 }
             }
-            Text("长按 1～5 秒松手进入桌宠设置，可选择换装或生活互动；超过 5 秒关闭。",
-                style = MaterialTheme.typography.labelSmall,
-                color = Color(0xFF5C7564))
+        }
+    }
+}
+
+@Composable
+private fun OutfitRow(name: String, selected: Boolean, choose: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Surface(onClick = choose, shape = RoundedCornerShape(14.dp),
+        color = if (selected) colors.primaryContainer else colors.surfaceContainerLow) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text(name, Modifier.weight(1f))
+            if (selected) Text("✓", color = colors.primary)
         }
     }
 }

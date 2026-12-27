@@ -63,7 +63,7 @@ internal fun NestHero(
                         RoundedCornerShape(20.dp)),
                 contentAlignment = Alignment.Center
             ) {
-                Text(emoji, style = if (compact) MaterialTheme.typography.headlineSmall
+                if (emoji == "🪴") Embroidery(Modifier.fillMaxSize(), alternate = true) else Text(emoji, style = if (compact) MaterialTheme.typography.headlineSmall
                     else MaterialTheme.typography.headlineMedium)
             }
         }

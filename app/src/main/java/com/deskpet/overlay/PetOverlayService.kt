@@ -369,7 +369,7 @@ class PetOverlayService : LifecycleService(), ViewModelStoreOwner, SavedStateReg
         quickMenuPanel = PetQuickMenuPanel(this, wm, this, this, this).also { panel ->
             panel.show(
                 wx, wy, anim.petWidth.value, anim.petHeight.value, safeBounds(),
-                hasWardrobe = hasWardrobe,
+                petId = pet.id, hasWardrobe = hasWardrobe,
                 onWardrobe = {
                     panel.dismiss()
                     if (quickMenuPanel === panel) quickMenuPanel = null
@@ -400,7 +400,7 @@ class PetOverlayService : LifecycleService(), ViewModelStoreOwner, SavedStateReg
             floatingPanel = null
             formPanel?.dismiss()
             formPanel = FormFloatingPanel(this, wm, this, this, this).also { panel ->
-                panel.show(forms, wx, wy, anim.petWidth.value, anim.petHeight.value, safeBounds(),
+                panel.show(pet.id, forms, wx, wy, anim.petWidth.value, anim.petHeight.value, safeBounds(),
                     onForm = { formId -> switchForm(pet, formId, null, null) },
                     onPart = { category, formId -> switchForm(pet, null, category, formId) },
                     onClose = { panel.dismiss(); if (formPanel === panel) formPanel = null })
