@@ -139,36 +139,35 @@ fun CompanionScreen(pet: PetInfo, onBack: () -> Unit) {
                     PetScene(pet, Modifier.fillMaxWidth().height(142.dp))
                     if (reward.isNotBlank()) Text(reward, Modifier.padding(16.dp), style = MaterialTheme.typography.headlineLarge)
                 }
-            NestPanel {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("${pet.displayName} · 亲密度", style = MaterialTheme.typography.titleSmall,
-                        modifier = Modifier.weight(1f))
-                    Text("${currentAffection} / 100 ♡",
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.SemiBold)
+                NestPanel {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("${pet.displayName} · 亲密度", style = MaterialTheme.typography.titleSmall,
+                            modifier = Modifier.weight(1f))
+                        Text("${currentAffection} / 100 ♡",
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.SemiBold)
+                    }
+                    LinearProgressIndicator(progress = { currentAffection / 100f },
+                        modifier = Modifier.fillMaxWidth().height(8.dp),
+                        trackColor = MaterialTheme.colorScheme.surfaceContainerHigh)
+                    FoldRow("性格 · ${profile.temperament.label}", personality) { personality = !personality }
+                    if (personality) Text("离线天数会缓慢影响好感度，互动可以增加。不同性格的变化速度不同。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                LinearProgressIndicator(progress = { currentAffection / 100f },
-                    modifier = Modifier.fillMaxWidth().height(8.dp),
-                    trackColor = MaterialTheme.colorScheme.surfaceContainerHigh)
-                FoldRow("性格 · ${profile.temperament.label}", personality) { personality = !personality }
-                if (personality) Text("离线天数会缓慢影响好感度，互动可以增加。不同性格的变化速度不同。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            if (personality)
-            Row(Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                for (temperament in CompanionTemperament.entries) {
-                    FilterChip(
-                        selected = profile.temperament == temperament,
-                        onClick = {
-                            profile = profile.copy(affection = currentAffection,
-                                updatedAtMillis = System.currentTimeMillis(), temperament = temperament)
-                        },
-                        label = { Text(temperament.label, maxLines = 1) }
-                    )
+                if (personality) Row(Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for (temperament in CompanionTemperament.entries) {
+                        FilterChip(
+                            selected = profile.temperament == temperament,
+                            onClick = {
+                                profile = profile.copy(affection = currentAffection,
+                                    updatedAtMillis = System.currentTimeMillis(), temperament = temperament)
+                            },
+                            label = { Text(temperament.label, maxLines = 1) }
+                        )
+                    }
                 }
-            }
             }
             Row(Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -220,20 +219,21 @@ fun CompanionScreen(pet: PetInfo, onBack: () -> Unit) {
                                         val chosen = action
                                         scope.launch {
                                             try {
-                                            runCatching {
-                                                val result = withContext(Dispatchers.IO) {
-                                                    // Flush latest editor values before interacting.
-                                                    store.save(pet.id, profile)
-                                                    store.interact(pet.id, chosen, item.id)
+                                                runCatching {
+                                                    val result = withContext(Dispatchers.IO) {
+                                                        // Flush latest editor values before interacting.
+                                                        store.save(pet.id, profile)
+                                                        store.interact(pet.id, chosen, item.id)
+                                                    }
+                                                    profile = profile.copy(affection = result.first.affection,
+                                                        updatedAtMillis = result.first.updatedAtMillis)
+                                                    reward = item.emoji.ifBlank { "♡" }
+                                                    OverlayState.postInteraction(pet.id, chosen, result.second,
+                                                        result.first.affection, item.emoji)
+                                                    Toast.makeText(context, result.second, Toast.LENGTH_SHORT).show()
+                                                }.onFailure {
+                                                    Toast.makeText(context, it.message ?: "互动失败", Toast.LENGTH_LONG).show()
                                                 }
-                                                profile = result.first
-                                                reward = item.emoji.ifBlank { "♡" }
-                                                OverlayState.postInteraction(pet.id, chosen, result.second,
-                                                    result.first.affection, item.emoji)
-                                                Toast.makeText(context, result.second, Toast.LENGTH_SHORT).show()
-                                            }.onFailure {
-                                                Toast.makeText(context, it.message ?: "互动失败", Toast.LENGTH_LONG).show()
-                                            }
                                             } finally { playing = false }
                                         }
                                     }) { Text("使用 ${item.name}", maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }

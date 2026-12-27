@@ -24,7 +24,8 @@ import kotlin.math.min
  */
 internal class TapSpeechBubble(
     private val context: Context,
-    private val wm: WindowManager
+    private val wm: WindowManager,
+    private val currentPet: () -> String? = { null }
 ) {
     private var speechSurface: FrameLayout? = null
     private var speechText: TextView? = null
@@ -52,6 +53,31 @@ internal class TapSpeechBubble(
         // Android 12+ restricts touches through highly opaque untrusted overlays.
         alpha = 0.75f
         gravity = Gravity.TOP or Gravity.LEFT
+    }
+
+    private val prefs by lazy { context.getSharedPreferences("nest_appearance", 0) }
+
+    private fun tint(view: TextView, thinking: Boolean = false) {
+        val style = com.deskpet.ui.readNestStyle(prefs, currentPet())
+        val night = context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
+        val ink = when (style) {
+            com.deskpet.ui.NestStyle.Moon -> 0xff263d30
+            com.deskpet.ui.NestStyle.Sea -> 0xff193f53
+            com.deskpet.ui.NestStyle.Star -> 0xff503918
+        }.toInt()
+        val paper = when (style) {
+            com.deskpet.ui.NestStyle.Moon -> 0xfff4fff7
+            com.deskpet.ui.NestStyle.Sea -> 0xfff1faff
+            com.deskpet.ui.NestStyle.Star -> 0xfffff8e7
+        }.toInt()
+        val edge = android.graphics.Color.rgb((style.swatch.red * 255).toInt(),
+            (style.swatch.green * 255).toInt(), (style.swatch.blue * 255).toInt())
+        view.setTextColor(if (night) paper else ink)
+        (view.background as? GradientDrawable)?.apply {
+            setColor(if (night) ink else if (thinking) edge else paper)
+            setStroke(px(1f), edge)
+        }
     }
 
     fun show(message: String, reveal: Boolean = true) {
@@ -106,6 +132,7 @@ internal class TapSpeechBubble(
         }
         // The parent remains transparent and permanently the same size.
         // Only this child's text/visibility changes between taps.
+        text?.let { tint(it) }
         text?.text = safe
         text?.visibility = if (reveal) View.VISIBLE else View.INVISIBLE
     }
@@ -122,6 +149,7 @@ internal class TapSpeechBubble(
             return
         }
         thinkingView?.let {
+            tint(it, true)
             it.visibility = if (prewarm) View.INVISIBLE else View.VISIBLE
             return
         }
@@ -139,6 +167,7 @@ internal class TapSpeechBubble(
             }
             visibility = View.INVISIBLE
         }
+        tint(chip, true)
         // The thinking chip also keeps a fixed-size WM buffer and only moves.
         try {
             wm.addView(chip, windowParams(px(40f), px(36f)))

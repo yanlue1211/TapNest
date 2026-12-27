@@ -65,6 +65,14 @@ jobs:
       - name: Run unit tests
         run: chmod +x gradlew && ./gradlew testDebugUnitTest
 
+      - name: Upload synthetic phone layout previews
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: nest-ui
+          path: app/build/reports/nest-ui/*.png
+          retention-days: 7
+
       # 仪器测试只在真机/模拟器上跑，但**必须**在 CI 里编译：
       # androidTest 源码不在任何其它任务的编译路径上，一旦 PetListScreen 这类
       # 签名变化（例如新增 isLoading 参数），坏掉几个月都不会有人知道。

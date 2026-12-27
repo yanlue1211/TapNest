@@ -199,6 +199,7 @@ fun PetListScreen(
             Spacer(Modifier.height(8.dp))
 
         if (isLoading) {
+            LinearProgressIndicator(Modifier.fillMaxWidth())
             // 磁盘数据尚未读出：保持空白，避免"还没有宠物"空状态在启动瞬间闪现
         } else if (petList.isEmpty()) {
             Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
@@ -901,12 +902,12 @@ private fun PetGridCard(
 
 @Composable
 internal fun PetPreview(pet: PetInfo) {
-    var thumb by remember { mutableStateOf<Bitmap?>(null) }
-    LaunchedEffect(pet.spritesheetPath, pet.revision) {
+    var thumb by remember(pet.id, pet.revision) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(pet.id, pet.spritesheetPath, pet.revision) {
         thumb = withContext(Dispatchers.IO) {
             when (pet.type) {
                 PetType.CODEX_PET -> loadOrCreateThumb(pet)
-                PetType.PNG -> {
+                PetType.PNG, PetType.GIF -> {
                     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                     BitmapFactory.decodeFile(pet.spritesheetPath, bounds)
                     if (bounds.outWidth <= 0 || bounds.outHeight <= 0) null
@@ -919,18 +920,18 @@ internal fun PetPreview(pet: PetInfo) {
                 }
                 PetType.LAYERED -> loadLayeredThumb(pet)
                 PetType.LIVE2D -> null // WebGL-only; do not decode a .moc3 as PNG.
-                PetType.GIF -> null
             }
         }
     }
     if (thumb != null) Image(thumb!!.asImageBitmap(), pet.displayName, Modifier.fillMaxSize(0.75f), contentScale = ContentScale.Fit)
     else Text(when (pet.type) {
-        PetType.LIVE2D -> "🌸"
+        PetType.LIVE2D -> "Live2D"
         PetType.CODEX_PET -> "🎨"
         else -> "📷"
-    }, style = MaterialTheme.typography.headlineMedium)
+    }, style = if (pet.type == PetType.LIVE2D) MaterialTheme.typography.labelLarge else MaterialTheme.typography.headlineMedium)
 }
 
+@Synchronized
 private fun loadOrCreateThumb(pet: PetInfo): Bitmap? {
     val dir = java.io.File(pet.spritesheetPath).parentFile ?: return null
     val cache = dir.resolve("thumb_hq.png")

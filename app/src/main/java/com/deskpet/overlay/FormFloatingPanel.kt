@@ -6,17 +6,21 @@ import android.graphics.Rect
 import android.view.Gravity
 import android.view.WindowManager
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.LifecycleOwner
@@ -48,7 +52,7 @@ internal class FormFloatingPanel(
             setViewTreeViewModelStoreOwner(vmOwner)
             setViewTreeSavedStateRegistryOwner(stateOwner)
             setContent {
-                com.deskpet.ui.PetTheme(petId) { FormMenu(forms, onForm, onPart, onClose) }
+                com.deskpet.ui.PetTheme(petId) { FormMenu(petId, forms, onForm, onPart, onClose) }
             }
         }
         val width = px(266).coerceAtMost(bounds.width() - px(20))
@@ -87,7 +91,8 @@ internal class FormFloatingPanel(
 }
 
 @Composable
-private fun FormMenu(
+internal fun FormMenu(
+    petId: String,
     forms: TapNestFormCollection,
     onForm: (String) -> Unit,
     onPart: (String, String?) -> Unit,
@@ -113,15 +118,22 @@ private fun FormMenu(
                 for (part in parts) FilterChip(category == part.id, { category = part.id }, { Text(part.label) })
             }
             val cat = category
-            val selected = if (cat == null) active.id else forms.overrides[cat] ?: active.id
+            val choices = remember(cat, forms) {
+                forms.forms.filter { form -> cat == null || form.rig.layers.any {
+                    it.frameOwner == null && it.image.isNotBlank() && TapNestForms.category(it) == cat
+                } }
+            }
+            val selected = if (cat == null) active.id else forms.overrides[cat]
+                ?: active.id.takeIf { id -> choices.any { it.id == id } } ?: "none"
             key(cat) {
-                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (cat != null) OutfitRow("不佩戴", selected == "none") { onPart(cat, "none") }
-                    for (form in forms.forms) {
-                        if (cat != null && form.rig.layers.none {
-                            it.frameOwner == null && it.image.isNotBlank() && TapNestForms.category(it) == cat
-                        }) continue
-                        OutfitRow(form.name, selected == form.id) {
+                LazyColumn(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (cat != null) item { OutfitRow("不佩戴", selected == "none") { onPart(cat, "none") } }
+                    items(choices, key = { it.id }) { form ->
+                        val layer = form.rig.layers.firstOrNull {
+                            it.image.isNotBlank() && it.frameOwner == null &&
+                                if (cat == null) it.id == "body" else TapNestForms.category(it) == cat
+                        }
+                        OutfitRow(form.name, selected == form.id, petId, layer?.image) {
                             if (cat == null) onForm(form.id) else onPart(cat, form.id)
                         }
                     }
@@ -132,12 +144,36 @@ private fun FormMenu(
 }
 
 @Composable
-private fun OutfitRow(name: String, selected: Boolean, choose: () -> Unit) {
+private fun OutfitRow(name: String, selected: Boolean, petId: String = "", fileName: String? = null, choose: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Surface(onClick = choose, shape = RoundedCornerShape(14.dp),
         color = if (selected) colors.primaryContainer else colors.surfaceContainerLow) {
         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically) {
+            if (fileName != null && TapNestForms.safe(fileName)) {
+                val root = LocalContext.current.filesDir
+                val icon by produceState<android.graphics.Bitmap?>(null, petId, fileName) {
+                    value = withContext(Dispatchers.IO) {
+                        runCatching {
+                            val pets = java.io.File(root, "pets").canonicalFile
+                            val folder = java.io.File(pets, petId).canonicalFile
+                            val file = java.io.File(folder, fileName).canonicalFile
+                            if (folder.parentFile != pets || file.parentFile != folder) return@runCatching null
+                            val opts = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                            android.graphics.BitmapFactory.decodeFile(file.path, opts)
+                            if (opts.outWidth !in 1..4096 || opts.outHeight !in 1..4096) return@runCatching null
+                            opts.inJustDecodeBounds = false
+                            opts.inSampleSize = 1
+                            while (maxOf(opts.outWidth, opts.outHeight) / opts.inSampleSize > 96) opts.inSampleSize *= 2
+                            android.graphics.BitmapFactory.decodeFile(file.path, opts)
+                        }.getOrNull()
+                    }
+                }
+                Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
+                    icon?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize()) }
+                }
+                Spacer(Modifier.width(8.dp))
+            }
             Text(name, Modifier.weight(1f))
             if (selected) Text("✓", color = colors.primary)
         }

@@ -34,12 +34,18 @@ internal enum class NestStyle(val title: String, val swatch: Color) {
 
 internal val LocalStyle = staticCompositionLocalOf { NestStyle.Moon }
 
+internal fun readNestStyle(prefs: android.content.SharedPreferences, petId: String?): NestStyle {
+    val key = petId?.let { "pet.$it" } ?: "default"
+    val name = prefs.getString(key, prefs.getString("default", null))
+    return NestStyle.entries.find { it.name == name } ?: NestStyle.Moon
+}
+
 @Composable
 internal fun PetTheme(petId: String?, content: @Composable () -> Unit) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("nest_appearance", 0) }
     val key = petId?.let { "pet.$it" } ?: "default"
-    fun read() = NestStyle.entries.find { it.name == prefs.getString(key, prefs.getString("default", null)) } ?: NestStyle.Moon
+    fun read() = readNestStyle(prefs, petId)
     var style by remember(key) { mutableStateOf(read()) }
     DisposableEffect(key) {
         val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, changed ->

@@ -172,7 +172,7 @@ class PetOverlayService : LifecycleService(), ViewModelStoreOwner, SavedStateReg
 
     private fun updateAiThinking(active: Boolean) {
         if (!screenOn || petId == null) return
-        val bubble = speechBubble ?: TapSpeechBubble(this, wm).also { speechBubble = it }
+        val bubble = speechBubble ?: TapSpeechBubble(this, wm) { petId }.also { speechBubble = it }
         bubble.setThinking(active)
         bubble.follow(wx, wy + bounceOffset,
             anim.petWidth.value, anim.petHeight.value, safeBounds())
@@ -200,7 +200,7 @@ class PetOverlayService : LifecycleService(), ViewModelStoreOwner, SavedStateReg
             for ((index, text) in messages.withIndex()) {
                 if (petId != id || requestGeneration != aiRequestGeneration ||
                     bubbleGeneration != speechGeneration || !screenOn) break
-                val bubble = speechBubble ?: TapSpeechBubble(this, wm).also { speechBubble = it }
+                val bubble = speechBubble ?: TapSpeechBubble(this, wm) { petId }.also { speechBubble = it }
                 bubble.show(text)
                 bubble.follow(wx, wy + bounceOffset,
                     anim.petWidth.value, anim.petHeight.value, safeBounds())
@@ -460,7 +460,7 @@ class PetOverlayService : LifecycleService(), ViewModelStoreOwner, SavedStateReg
                 onSend = { text -> sendAiMessage(id, text, origin = "chat") },
                 onInteraction = { openCompanionPanel() },
                 onClose = { aiInputPanel = null }
-            ).also { it.show(wx, wy, anim.petWidth.value, anim.petHeight.value, safeBounds()) }
+            ).also { it.show(id, wx, wy, anim.petWidth.value, anim.petHeight.value, safeBounds()) }
         } else {
             openCompanionPanel()
         }
@@ -541,7 +541,7 @@ class PetOverlayService : LifecycleService(), ViewModelStoreOwner, SavedStateReg
         speechJob?.cancel()
         speechJob = null
         val generation = bubbleGeneration
-        val bubble = speechBubble ?: TapSpeechBubble(this, wm).also { speechBubble = it }
+        val bubble = speechBubble ?: TapSpeechBubble(this, wm) { petId }.also { speechBubble = it }
         bubble.show(text.take(180))
         bubble.follow(wx, wy + bounceOffset,
             anim.petWidth.value, anim.petHeight.value, safeBounds())
@@ -1041,7 +1041,7 @@ class PetOverlayService : LifecycleService(), ViewModelStoreOwner, SavedStateReg
             wm.addView(cv, params)
             // Attach the invisible, noninteractive speech surface at startup;
             // the first tap only updates its text, no new OS window allocation.
-            val bubble = speechBubble ?: TapSpeechBubble(this, wm).also { speechBubble = it }
+            val bubble = speechBubble ?: TapSpeechBubble(this, wm) { petId }.also { speechBubble = it }
             bubble.warm()
             true
         } catch (e: Exception) {
