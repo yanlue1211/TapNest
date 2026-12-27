@@ -150,7 +150,7 @@ private fun OutfitRow(name: String, selected: Boolean, petId: String = "", fileN
         color = if (selected) colors.primaryContainer else colors.surfaceContainerLow) {
         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            if (fileName != null && TapNestForms.safe(fileName)) {
+            if (fileName != null && com.deskpet.engine.TapNestFormAssets.safe(fileName)) {
                 val root = LocalContext.current.filesDir
                 val icon by produceState<android.graphics.Bitmap?>(null, petId, fileName) {
                     value = withContext(Dispatchers.IO) {
