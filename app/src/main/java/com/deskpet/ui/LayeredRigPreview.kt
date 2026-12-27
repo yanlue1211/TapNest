@@ -198,7 +198,7 @@ internal fun LayeredRigPreview(
         TapNestPickupCanvas.pickupTopClearance(
             rig.canvasWidth, rig.canvasHeight,
             pickupArtWidth ?: rig.canvasWidth, pickupArtScale))
-    val insetDp = (270f * insetUnits / rig.canvasHeight.coerceAtLeast(1)).dp
+    val insetDp = (heightDp.toFloat() * insetUnits / rig.canvasHeight.coerceAtLeast(1)).dp
     val density = androidx.compose.ui.platform.LocalDensity.current
     val insetPx = with(density) { insetDp.toPx() }
     val logicalViewport = IntSize(viewport.width, (viewport.height - insetPx).toInt().coerceAtLeast(1))
@@ -272,7 +272,7 @@ internal fun LayeredRigPreview(
             pickupAsset.width, pickupAsset.height, sc)
     } else rig.canvasHeight
     val previewHeight = if (pickupAsset != null)
-        (270f * previewCanvasHeight / rig.canvasHeight.coerceAtLeast(1))
+        (heightDp.toFloat() * previewCanvasHeight / rig.canvasHeight.coerceAtLeast(1))
             .coerceAtMost(2400f).dp
     else heightDp.dp
 
@@ -377,7 +377,7 @@ internal fun LayeredRigPreview(
                 )
             }
     ) {
-        val baselineHeightPx = 270.dp.toPx()
+        val baselineHeightPx = if (pickupPreview) heightDp.dp.toPx() else logicalViewport.height.toFloat()
         val factor = min(
             size.width / rig.canvasWidth.coerceAtLeast(1),
             baselineHeightPx / rig.canvasHeight.coerceAtLeast(1)

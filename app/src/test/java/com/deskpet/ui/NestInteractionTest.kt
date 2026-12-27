@@ -133,9 +133,14 @@ class NestInteractionTest {
         }
         snapshot("editor-controls")
         ui.onNodeWithText("✎", substring = true).performClick()
-        ui.onNode(hasSetTextAction()).performTextReplacement("11")
+        val field = ui.onNode(hasSetTextAction())
+        field.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetText) {
+            it(androidx.compose.ui.text.AnnotatedString("11"))
+        }
         ui.onNodeWithText("应用").assertIsNotEnabled()
-        ui.onNode(hasSetTextAction()).performTextReplacement("-2.5")
+        field.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetText) {
+            it(androidx.compose.ui.text.AnnotatedString("-2.5"))
+        }
         ui.onNodeWithText("应用").performClick()
         ui.runOnIdle { org.junit.Assert.assertEquals(-2.5f, applied, 0f) }
     }

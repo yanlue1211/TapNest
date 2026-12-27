@@ -1261,22 +1261,26 @@ fun LayeredPetEditor(
 internal fun BindingSlider(label: String, value: Float, min: Float, max: Float, onChange: (Float) -> Unit) {
     var editing by remember(label) { mutableStateOf(false) }
     if (editing) {
+        BackHandler { editing = false }
         var draft by remember { mutableStateOf(value.toString()) }
         val number = draft.trim().replace(',', '.').toFloatOrNull()?.takeIf { it.isFinite() && it in min..max }
-        AlertDialog(onDismissRequest = { editing = false }, title = { Text(label) },
-            text = {
-                OutlinedTextField(draft, { draft = it.take(24) }, singleLine = true, isError = number == null,
-                    supportingText = { Text("范围  $min ～ $max") })
-            },
-            confirmButton = { TextButton({ number?.let(onChange); editing = false }, enabled = number != null) { Text("应用") } },
-            dismissButton = { TextButton({ editing = false }) { Text("取消") } })
-    }
-    Column {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-            TextButton({ editing = true }) { Text("%.2f".format(value) + "  ✎") }
+        Column {
+            OutlinedTextField(draft, { draft = it.take(24) }, modifier = Modifier.fillMaxWidth(),
+                singleLine = true, isError = number == null, label = { Text(label) },
+                supportingText = { Text("范围  $min ～ $max") })
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton({ editing = false }) { Text("取消") }
+                Button({ number?.let(onChange); editing = false }, enabled = number != null) { Text("应用") }
+            }
         }
-        Slider(value = value.coerceIn(min, max), onValueChange = onChange, valueRange = min..max)
+    } else {
+        Column {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                TextButton({ editing = true }) { Text("%.2f".format(value) + "  ✎") }
+            }
+            Slider(value = value.coerceIn(min, max), onValueChange = onChange, valueRange = min..max)
+        }
     }
 }
 
