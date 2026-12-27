@@ -2,12 +2,12 @@ package com.deskpet.ui
 
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.material3.Text
-import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import com.deskpet.engine.*
 import com.deskpet.data.model.PetInfo
 import com.deskpet.data.model.PetType
@@ -22,11 +22,18 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [34], qualifiers = "w360dp-h780dp-xhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class NestInteractionTest {
-    @get:Rule val ui = createComposeRule()
+    @get:Rule val ui = createAndroidComposeRule<ComponentActivity>()
 
     private fun snapshot(name: String) {
         val directory = java.io.File("build/reports/nest-ui").apply { mkdirs() }
-        val bitmap = ui.onRoot().captureToImage().asAndroidBitmap()
+        // Robolectric has no hardware frame-commit callback for PixelCopy.
+        val bitmap = ui.runOnIdle {
+            val view = ui.activity.findViewById<android.view.View>(android.R.id.content)
+            android.graphics.Bitmap.createBitmap(view.width, view.height,
+                android.graphics.Bitmap.Config.ARGB_8888).also {
+                view.draw(android.graphics.Canvas(it))
+            }
+        }
         java.io.File(directory, "$name.png").outputStream().use {
             check(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it))
         }
